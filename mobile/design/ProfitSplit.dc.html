@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Profit split</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+input,button{font-family:inherit}
+input::placeholder{color:#8B95A1}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 1880px; background: #F4F6F8; color: #1C222B; font-family: 'IBM Plex Sans', system-ui, sans-serif; display: flex; flex-direction: column">
+  <div style="height: 44px; flex-shrink: 0"></div>
+  <div style="display: flex; align-items: center; gap: 10px; padding: 4px 16px 14px">
+    <a href="Picker.dc.html" aria-label="Back to deal types" style="width: 32px; height: 32px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(28,34,43,0.06), 0 1px 2px rgba(28,34,43,0.04); display: flex; align-items: center; justify-content: center; color: #5B6572; flex-shrink: 0">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"></path></svg>
+    </a>
+    <div>
+      <h1 style="margin: 0; font-size: 18px; font-weight: 600">Profit split</h1>
+      <div style="font-size: 12px; color: #8B95A1; font-weight: 500">Jaden</div>
+    </div>
+  </div>
+
+  <div style="flex: 1; padding: 0 16px 24px">
+    <sc-if value="{{active}}" hint-placeholder-val="{{true}}">
+      <div style="border: 1.5px solid oklch(0.52 0.14 250); background: oklch(0.94 0.03 250); border-radius: 10px; padding: 14px; margin-bottom: 18px">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
+          <strong style="font-size: 13.5px">Current arrangement</strong>
+          <span style="background: oklch(0.55 0.12 145); color: #FFFFFF; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 20px; letter-spacing: 0.02em">ACTIVE</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin-bottom: 6px"><span style="color: oklch(0.4 0.14 250); font-weight: 500">House stake</span><span style="font-family: 'IBM Plex Mono', monospace; font-weight: 600">40% · cap ₦20,000/period</span></div>
+        <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 13px"><span style="color: oklch(0.4 0.14 250); font-weight: 500">Covered this period</span><span style="font-family: 'IBM Plex Mono', monospace; font-weight: 600">₦12,000 of ₦20,000</span></div>
+        <div style="height: 6px; background: rgba(255,255,255,0.6); border-radius: 4px; overflow: hidden; margin: 8px 0 10px"><div style="width: 60%; height: 100%; background: oklch(0.52 0.14 250); border-radius: 4px"></div></div>
+        <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 13px"><span style="color: oklch(0.4 0.14 250); font-weight: 500">Cumulative covered</span><span style="font-family: 'IBM Plex Mono', monospace; font-weight: 600">₦84,000</span></div>
+        <button onClick="{{endIt}}" style="width: 100%; height: 44px; border: 1.5px solid oklch(0.55 0.18 25); border-radius: 10px; background: transparent; color: oklch(0.4 0.18 25); font-size: 13.5px; font-weight: 600; cursor: pointer; margin-top: 10px">End arrangement</button>
+      </div>
+    </sc-if>
+
+    <section style="background: #FFFFFF; border: 1px solid #D7DEE5; border-radius: 10px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(28,34,43,0.06), 0 1px 2px rgba(28,34,43,0.04)">
+      <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 16px">
+        <div style="width: 32px; height: 32px; border-radius: 8px; background: oklch(0.94 0.03 250); color: oklch(0.4 0.14 250); display: flex; align-items: center; justify-content: center; flex-shrink: 0"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="7" r="2"></circle><circle cx="17" cy="17" r="2"></circle><path d="M19 5 5 19"></path></svg></div>
+        <div><strong style="display: block; font-size: 14.5px">Stake</strong><span style="font-size: 11.5px; color: #5B6572">How much of buy-in the house covers</span></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{stakeOpts}}" as="o" hint-placeholder-count="2">
+          <button onClick="{{o.pick}}" style="display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1.5px solid {{o.border}}; border-radius: 8px; background: {{o.bg}}; cursor: pointer; text-align: left; color: #1C222B">
+            <span style="width: 16px; height: 16px; border-radius: 50%; border: 2px solid {{o.border}}; flex-shrink: 0; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{o.dot}}"></span></span>
+            <span><strong style="display: block; font-size: 13.5px">{{o.title}}</strong><span style="font-size: 11.5px; color: #5B6572">{{o.desc}}</span></span>
+          </button>
+        </sc-for>
+      </div>
+      <sc-if value="{{stakeOn}}" hint-placeholder-val="{{true}}">
+        <div style="margin-top: 16px">
+          <div style="margin-bottom: 14px">
+            <label for="ps-pct" style="display: block; font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 6px">House stake % <span style="color: oklch(0.4 0.18 25); font-weight: 700">*</span></label>
+            <div style="display: flex; align-items: center; background: #FFFFFF; border: 1.5px solid #C6D0DA; border-radius: 8px; padding: 0 12px; height: 48px"><input id="ps-pct" type="text" inputmode="decimal" value="{{pct}}" onChange="{{setPct}}" style="border: none; outline: none; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; color: #1C222B; width: 100%"><span style="font-family: 'IBM Plex Mono', monospace; color: #8B95A1; font-weight: 600">%</span></div>
+            <div style="font-size: 12px; color: #5B6572; margin-top: 6px; line-height: 1.5">Percentage of buy-in the house covers — the player makes up the rest.</div>
+          </div>
+          <div style="margin-bottom: 14px">
+            <label for="ps-cap" style="display: block; font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 6px">Cap <span style="color: oklch(0.4 0.18 25); font-weight: 700">*</span></label>
+            <div style="display: flex; align-items: center; background: #FFFFFF; border: 1.5px solid #C6D0DA; border-radius: 8px; padding: 0 12px; height: 48px"><span style="font-family: 'IBM Plex Mono', monospace; color: #8B95A1; margin-right: 6px; font-weight: 600">₦</span><input id="ps-cap" type="text" inputmode="decimal" value="20000" style="border: none; outline: none; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; color: #1C222B; width: 100%"></div>
+            <div style="font-size: 12px; color: #5B6572; margin-top: 6px; line-height: 1.5">Max the house covers per period.</div>
+          </div>
+          <div style="font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 8px">Renews</div>
+          <div role="group" aria-label="Renews" style="display: flex; gap: 6px; background: #FAFBFC; padding: 4px; border-radius: 8px; border: 1px solid #D7DEE5">
+            <sc-for list="{{cadences}}" as="c" hint-placeholder-count="4">
+              <button onClick="{{c.pick}}" style="flex: 1; border: none; padding: 9px 4px; border-radius: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; background: {{c.bg}}; color: {{c.fg}}; box-shadow: {{c.shadow}}">{{c.label}}</button>
+            </sc-for>
+          </div>
+          <sc-if value="{{recurring}}" hint-placeholder-val="{{true}}">
+            <div style="border-left: 2px solid #C6D0DA; padding-left: 12px; margin: 14px 0 0 7px; display: flex; flex-direction: column; gap: 12px">
+              <div>
+                <label for="ps-until" style="display: block; font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 6px">Until <span style="color: #8B95A1; font-weight: 500">(optional)</span></label>
+                <input id="ps-until" type="date" style="width: 100%; height: 48px; border: 1.5px solid #C6D0DA; border-radius: 8px; padding: 0 12px; font-size: 14.5px; color: #1C222B; background: #FFFFFF">
+              </div>
+              <div>
+                <label for="ps-times" style="display: block; font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 6px">Number of times <span style="color: #8B95A1; font-weight: 500">(optional)</span></label>
+                <div style="display: flex; align-items: center; background: #FFFFFF; border: 1.5px solid #C6D0DA; border-radius: 8px; padding: 0 12px; height: 48px"><input id="ps-times" type="text" inputmode="numeric" placeholder="Unlimited" style="border: none; outline: none; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; color: #1C222B; width: 100%"></div>
+              </div>
+              <div>
+                <label for="ps-max" style="display: block; font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 6px">Max value <span style="color: #8B95A1; font-weight: 500">(optional)</span></label>
+                <div style="display: flex; align-items: center; background: #FFFFFF; border: 1.5px solid #C6D0DA; border-radius: 8px; padding: 0 12px; height: 48px"><span style="font-family: 'IBM Plex Mono', monospace; color: #8B95A1; margin-right: 6px; font-weight: 600">₦</span><input id="ps-max" type="text" inputmode="decimal" placeholder="Unlimited" style="border: none; outline: none; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; color: #1C222B; width: 100%"></div>
+              </div>
+              <div style="font-size: 12px; color: #5B6572; line-height: 1.5">Whichever of these is reached first ends the arrangement.</div>
+            </div>
+          </sc-if>
+        </div>
+      </sc-if>
+    </section>
+
+    <section style="background: #FFFFFF; border: 1px solid #D7DEE5; border-radius: 10px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(28,34,43,0.06), 0 1px 2px rgba(28,34,43,0.04)">
+      <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 16px">
+        <div style="width: 32px; height: 32px; border-radius: 8px; background: oklch(0.94 0.03 250); color: oklch(0.4 0.14 250); display: flex; align-items: center; justify-content: center; flex-shrink: 0"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle></svg></div>
+        <div><strong style="display: block; font-size: 14.5px">Payout</strong><span style="font-size: 11.5px; color: #5B6572">Applies when chips are returned</span></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{payoutOpts}}" as="o" hint-placeholder-count="2">
+          <button onClick="{{o.pick}}" style="display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1.5px solid {{o.border}}; border-radius: 8px; background: {{o.bg}}; cursor: pointer; text-align: left; color: #1C222B">
+            <span style="width: 16px; height: 16px; border-radius: 50%; border: 2px solid {{o.border}}; flex-shrink: 0; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{o.dot}}"></span></span>
+            <span><strong style="display: block; font-size: 13.5px">{{o.title}}</strong><span style="font-size: 11.5px; color: #5B6572">{{o.desc}}</span></span>
+          </button>
+        </sc-for>
+      </div>
+      <sc-if value="{{payoutOn}}" hint-placeholder-val="{{true}}">
+        <div style="margin-top: 16px; display: flex; flex-direction: column; gap: 8px">
+          <sc-for list="{{basisOpts}}" as="o" hint-placeholder-count="2">
+            <button onClick="{{o.pick}}" style="display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1.5px solid {{o.border}}; border-radius: 8px; background: {{o.bg}}; cursor: pointer; text-align: left; color: #1C222B">
+              <span style="width: 16px; height: 16px; border-radius: 50%; border: 2px solid {{o.border}}; flex-shrink: 0; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{o.dot}}"></span></span>
+              <span><strong style="display: block; font-size: 13.5px">{{o.title}}</strong><span style="font-size: 11.5px; color: #5B6572">{{o.desc}}</span></span>
+            </button>
+          </sc-for>
+          <div style="font-size: 12.5px; font-weight: 600; color: #5B6572; margin: 10px 0 0">Split method</div>
+          <sc-for list="{{methodOpts}}" as="o" hint-placeholder-count="3">
+            <button onClick="{{o.pick}}" style="display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1.5px solid {{o.border}}; border-radius: 8px; background: {{o.bg}}; cursor: pointer; text-align: left; color: #1C222B">
+              <span style="width: 16px; height: 16px; border-radius: 50%; border: 2px solid {{o.border}}; flex-shrink: 0; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{o.dot}}"></span></span>
+              <span><strong style="display: block; font-size: 13.5px">{{o.title}}</strong><span style="font-size: 11.5px; color: #5B6572">{{o.desc}}</span></span>
+            </button>
+          </sc-for>
+          <sc-if value="{{customRatio}}" hint-placeholder-val="{{false}}">
+            <div style="border-left: 2px solid #C6D0DA; padding-left: 12px; margin: 6px 0 0 7px">
+              <label for="ps-hp" style="display: block; font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 6px">House percentage <span style="color: oklch(0.4 0.18 25); font-weight: 700">*</span></label>
+              <div style="display: flex; align-items: center; background: #FFFFFF; border: 1.5px solid #C6D0DA; border-radius: 8px; padding: 0 12px; height: 48px"><input id="ps-hp" type="text" inputmode="decimal" placeholder="0" style="border: none; outline: none; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; color: #1C222B; width: 100%"><span style="font-family: 'IBM Plex Mono', monospace; color: #8B95A1; font-weight: 600">%</span></div>
+            </div>
+          </sc-if>
+          <sc-if value="{{fixedMethod}}" hint-placeholder-val="{{false}}">
+            <div style="border-left: 2px solid #C6D0DA; padding-left: 12px; margin: 6px 0 0 7px; display: flex; flex-direction: column; gap: 12px">
+              <div>
+                <label for="ps-fa" style="display: block; font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 6px">Amount <span style="color: oklch(0.4 0.18 25); font-weight: 700">*</span></label>
+                <div style="display: flex; align-items: center; background: #FFFFFF; border: 1.5px solid #C6D0DA; border-radius: 8px; padding: 0 12px; height: 48px"><span style="font-family: 'IBM Plex Mono', monospace; color: #8B95A1; margin-right: 6px; font-weight: 600">₦</span><input id="ps-fa" type="text" inputmode="decimal" placeholder="0.00" style="border: none; outline: none; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; color: #1C222B; width: 100%"></div>
+              </div>
+              <div>
+                <label for="ps-off" style="display: block; font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 6px">Off-set <span style="color: #8B95A1; font-weight: 500">(optional)</span></label>
+                <div style="display: flex; align-items: center; background: #FFFFFF; border: 1.5px solid #C6D0DA; border-radius: 8px; padding: 0 12px; height: 48px"><span style="font-family: 'IBM Plex Mono', monospace; color: #8B95A1; margin-right: 6px; font-weight: 600">₦</span><input id="ps-off" type="text" inputmode="decimal" placeholder="0.00" style="border: none; outline: none; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; color: #1C222B; width: 100%"></div>
+                <div style="font-size: 12px; color: #5B6572; margin-top: 6px; line-height: 1.5">Player keeps this much first; the house's fixed amount comes out of what's above it.</div>
+              </div>
+            </div>
+          </sc-if>
+        </div>
+      </sc-if>
+    </section>
+
+    <sc-if value="{{noop}}" hint-placeholder-val="{{false}}">
+      <div style="font-size: 12px; color: #5B6572; text-align: center">Set a stake, a payout split, or both, to save an arrangement.</div>
+    </sc-if>
+  </div>
+
+  <div style="flex-shrink: 0; padding: 12px 16px 28px; background: #F4F6F8">
+    <button disabled="{{noop}}" style="width: 100%; height: 52px; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; background: {{btnBg}}; color: {{btnFg}}; cursor: pointer">Save arrangement</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1880}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { active: true, stake: true, payout: true, cadence: 'DAILY', basis: 'AFTER', method: 'STAKE_RATIO', pct: '40' };
+  }
+  radio(list, cur, key) {
+    const accent = 'oklch(0.52 0.14 250)';
+    return list.map(([val, title, desc]) => {
+      const on = cur === val;
+      return {
+        title, desc,
+        border: on ? accent : '#D7DEE5',
+        bg: on ? 'oklch(0.94 0.03 250)' : '#FFFFFF',
+        dot: on ? accent : 'transparent',
+        pick: () => this.setState({ [key]: val })
+      };
+    });
+  }
+  renderVals() {
+    const s = this.state;
+    const ratioDesc = s.stake
+      ? 'Matches the house stake of ' + (s.pct || '0') + '% above.'
+      : 'No stake is set above — pick a different split method, or set a stake first.';
+    const noop = !s.stake && !s.payout;
+    return {
+      active: s.active,
+      stakeOn: s.stake,
+      payoutOn: s.payout,
+      pct: s.pct,
+      recurring: s.cadence !== 'ONE_OFF',
+      customRatio: s.method === 'CUSTOM_RATIO',
+      fixedMethod: s.method === 'FIXED',
+      noop,
+      btnBg: noop ? '#C6D0DA' : 'oklch(0.52 0.14 250)',
+      btnFg: noop ? '#5B6572' : '#FFFFFF',
+      endIt: () => this.setState({ active: false, stake: false, payout: false }),
+      setPct: e => this.setState({ pct: e.target.value }),
+      stakeOpts: this.radio([
+        [false, 'No stake', "House doesn't cover any of the buy-in — the default."],
+        [true, 'Set a stake', 'House covers part of the buy-in, up to a cap.']
+      ], s.stake, 'stake'),
+      payoutOpts: this.radio([
+        [false, 'No payout split', 'Player keeps everything they cash out — the default.'],
+        [true, 'Set a payout split', 'House takes a cut of what the player returns.']
+      ], s.payout, 'payout'),
+      basisOpts: this.radio([
+        ['AFTER', 'After buy-in', 'Buy-in is deducted first, then the remainder is split.'],
+        ['BEFORE', 'Before buy-in', 'All chips returned are split, before accounting for buy-in.']
+      ], s.basis, 'basis'),
+      methodOpts: this.radio([
+        ['STAKE_RATIO', 'Ratio: according to stake', ratioDesc],
+        ['CUSTOM_RATIO', 'Ratio: house percentage', 'Set an independent house percentage.'],
+        ['FIXED', 'Fixed amount', 'House takes a flat amount off the top.']
+      ], s.method, 'method'),
+      cadences: [['ONE_OFF', 'One-off'], ['DAILY', 'Daily'], ['WEEKLY', 'Weekly'], ['MONTHLY', 'Monthly']].map(([val, label]) => {
+        const on = s.cadence === val;
+        return {
+          label,
+          bg: on ? '#FFFFFF' : 'transparent',
+          fg: on ? 'oklch(0.4 0.14 250)' : '#5B6572',
+          shadow: on ? '0 1px 3px rgba(28,34,43,0.06), 0 1px 2px rgba(28,34,43,0.04)' : 'none',
+          pick: () => this.setState({ cadence: val })
+        };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>

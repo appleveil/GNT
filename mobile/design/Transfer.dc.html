@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Transfer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+input,textarea,button{font-family:inherit}
+input::placeholder,textarea::placeholder{color:#8B95A1}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #F4F6F8; color: #1C222B; font-family: 'IBM Plex Sans', system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+  <div style="height: 44px; flex-shrink: 0"></div>
+  <div style="display: flex; align-items: center; gap: 10px; padding: 4px 16px 14px">
+    <a href="Picker.dc.html" aria-label="Back to deal types" style="width: 32px; height: 32px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(28,34,43,0.06), 0 1px 2px rgba(28,34,43,0.04); display: flex; align-items: center; justify-content: center; color: #5B6572; flex-shrink: 0">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"></path></svg>
+    </a>
+    <div>
+      <h1 style="margin: 0; font-size: 18px; font-weight: 600">Transfer</h1>
+      <div style="font-size: 12px; color: #8B95A1; font-weight: 500">Dami</div>
+    </div>
+  </div>
+
+  <div style="flex-shrink: 0; padding: 0 16px 14px">
+    <div style="display: flex; align-items: center; justify-content: space-between; background: #FFFFFF; border: 1px solid #D7DEE5; border-radius: 10px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(28,34,43,0.06), 0 1px 2px rgba(28,34,43,0.04)">
+      <span style="font-size: 12px; color: #8B95A1; font-weight: 600">Available to transfer</span>
+      <span style="font-family: 'IBM Plex Mono', monospace; font-size: 19px; font-weight: 700; color: oklch(0.4 0.12 145)">+₦120,000</span>
+    </div>
+    <label style="display: flex; align-items: center; gap: 8px; background: #FFFFFF; border: 1px solid #D7DEE5; border-radius: 10px; padding: 10px 14px; margin-top: 10px; box-shadow: 0 1px 3px rgba(28,34,43,0.06), 0 1px 2px rgba(28,34,43,0.04)">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8B95A1" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.3-4.3"></path></svg>
+      <input type="text" aria-label="Search players to transfer to" placeholder="Search players to transfer to…" style="border: none; outline: none; background: transparent; font-size: 15px; color: #1C222B; width: 100%">
+    </label>
+  </div>
+
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 12px">
+    <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #8B95A1; margin: 0 2px 8px">Transfer to <span style="color: oklch(0.4 0.18 25)">*</span></div>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <sc-for list="{{targets}}" as="t" hint-placeholder-count="10">
+        <button onClick="{{t.pick}}" style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 8px; border: 1.5px solid {{t.border}}; background: {{t.bg}}; cursor: pointer; text-align: left">
+          <span style="font-size: 13.5px; font-weight: 600; color: #1C222B">{{t.name}}</span>
+          <span style="font-family: 'IBM Plex Mono', monospace; font-weight: 600; font-size: 13.5px; color: {{t.color}}">{{t.bal}}</span>
+        </button>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="flex-shrink: 0; padding: 12px 16px 28px; background: #F4F6F8; border-top: 1px solid #D7DEE5">
+    <div style="margin-bottom: 12px">
+      <label for="tr-amt" style="display: block; font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 6px">Amount <span style="color: oklch(0.4 0.18 25); font-weight: 700">*</span></label>
+      <div style="display: flex; align-items: center; background: #FFFFFF; border: 1.5px solid #C6D0DA; border-radius: 8px; padding: 0 12px; height: 48px">
+        <span style="font-family: 'IBM Plex Mono', monospace; color: #8B95A1; margin-right: 6px; font-weight: 600">₦</span>
+        <input id="tr-amt" type="text" inputmode="decimal" placeholder="0.00" value="{{amount}}" onChange="{{setAmount}}" style="border: none; outline: none; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; color: #1C222B; width: 100%">
+      </div>
+      <sc-if value="{{over}}" hint-placeholder-val="{{false}}">
+        <div style="font-size: 12px; color: oklch(0.4 0.18 25); margin-top: 6px">Can't exceed the available balance.</div>
+      </sc-if>
+    </div>
+    <div style="margin-bottom: 12px">
+      <label for="tr-reason" style="display: block; font-size: 12.5px; font-weight: 600; color: #5B6572; margin-bottom: 6px">Reason <span style="color: oklch(0.4 0.18 25); font-weight: 700">*</span></label>
+      <textarea id="tr-reason" rows="2" placeholder="Why is this being transferred?" value="{{reason}}" onChange="{{setReason}}" style="width: 100%; border: 1.5px solid #C6D0DA; border-radius: 8px; padding: 11px 12px; font-size: 14.5px; color: #1C222B; background: #FFFFFF; resize: none"></textarea>
+    </div>
+    <button disabled="{{disabled}}" style="width: 100%; height: 52px; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; background: {{btnBg}}; color: {{btnFg}}; cursor: {{btnCursor}}">Transfer</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { target: null, amount: '', reason: '' }; }
+  renderVals() {
+    const available = 120000;
+    const fmt = n => '₦' + Math.abs(n).toLocaleString('en-NG');
+    const others = [
+      ['Kunle', -45000], ['Josh', -8500], ['Clinton', 0], ['Bamike', -230000], ['Smith', 15000],
+      ['Pearson', -2000], ['Mike', 0], ['Samantha', -67500], ['Jaden', 340000], ['Carol', -12000]
+    ];
+    const accent = 'oklch(0.52 0.14 250)';
+    const targets = others.map(([name, b]) => {
+      const sel = this.state.target === name;
+      return {
+        name,
+        bal: b === 0 ? '₦0' : (b > 0 ? '+' : '−') + fmt(b),
+        color: b > 0 ? 'oklch(0.4 0.12 145)' : b < 0 ? 'oklch(0.4 0.18 25)' : '#8B95A1',
+        border: sel ? accent : '#D7DEE5',
+        bg: sel ? 'oklch(0.94 0.03 250)' : '#FFFFFF',
+        pick: () => this.setState({ target: name })
+      };
+    });
+    const amt = parseFloat(this.state.amount) || 0;
+    const over = amt > available;
+    const ok = !!this.state.target && amt > 0 && !over && this.state.reason.trim().length > 0;
+    return {
+      targets,
+      amount: this.state.amount,
+      reason: this.state.reason,
+      over,
+      disabled: !ok,
+      btnBg: ok ? accent : '#C6D0DA',
+      btnFg: ok ? '#FFFFFF' : '#5B6572',
+      btnCursor: ok ? 'pointer' : 'not-allowed',
+      setAmount: e => this.setState({ amount: e.target.value }),
+      setReason: e => this.setState({ reason: e.target.value })
+    };
+  }
+}
+</script>
+</body>
+</html>
