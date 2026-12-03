@@ -142,3 +142,21 @@ export function PlusIcon({ color, size = 18 }: IconProps) {
     </Svg>
   );
 }
+
+export function ChevronLeftIcon({ color, size = 16 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.5}>
+      <Path d="M15 18l-6-6 6-6" />
+    </Svg>
+  );
+}
+
+/** The Stake and Profit Split mark: a plus inside a circle (design/Picker.dc.html, History.dc.html). */
+export function ProfitSplitIcon({ color, size = 18 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>
+      <Path d="M12 2v20M2 12h20" />
+      <Circle cx={12} cy={12} r={9} />
+    </Svg>
+  );
+}

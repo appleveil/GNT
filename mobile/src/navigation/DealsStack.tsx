@@ -17,7 +17,7 @@ export default function DealsStack() {
   return (
     <Stack.Navigator screenOptions={header}>
       <Stack.Screen name="DealsHome" component={DealsScreen} options={{ headerShown: false }} />
-      <Stack.Screen name="DealPicker" component={DealPickerScreen} options={{ title: 'Deal', headerBackTitle: 'Deals' }} />
+      <Stack.Screen name="DealPicker" component={DealPickerScreen} options={{ headerShown: false }} />
       <Stack.Screen name="DealFixed" component={DealFixedScreen} options={{ title: 'Fixed' }} />
       <Stack.Screen name="DealTransfer" component={DealTransferScreen} options={{ title: 'Transfer' }} />
       <Stack.Screen name="DealProfitSplit" component={DealProfitSplitScreen} options={{ title: 'Stake and Profit Split' }} />

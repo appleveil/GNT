@@ -25,7 +25,7 @@ export default function PlayersStack() {
       <Stack.Screen name="PlayersList" component={PlayersScreen} options={{ headerShown: false }} />
       <Stack.Screen name="PlayerLedger" component={PlayerLedgerScreen} options={{ title: 'Ledger' }} />
       <Stack.Screen name="PlayerPayout" component={PlayerPayoutScreen} options={{ title: 'Payout' }} />
-      <Stack.Screen name="DealPicker" component={DealPickerScreen} options={{ title: 'Deal' }} />
+      <Stack.Screen name="DealPicker" component={DealPickerScreen} options={{ headerShown: false }} />
       <Stack.Screen name="DealFixed" component={DealFixedScreen} options={{ title: 'Fixed', headerBackTitle: 'Back' }} />
       <Stack.Screen name="DealTransfer" component={DealTransferScreen} options={{ title: 'Transfer', headerBackTitle: 'Back' }} />
       <Stack.Screen
