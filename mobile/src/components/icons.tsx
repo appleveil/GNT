@@ -151,6 +151,15 @@ export function ChevronLeftIcon({ color, size = 16 }: IconProps) {
   );
 }
 
+/** Warning triangle (design/Fixed.dc.html "can't be reversed" note). */
+export function WarningIcon({ color, size = 15 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>
+      <Path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+    </Svg>
+  );
+}
+
 /** The Stake and Profit Split mark: a plus inside a circle (design/Picker.dc.html, History.dc.html). */
 export function ProfitSplitIcon({ color, size = 18 }: IconProps) {
   return (
