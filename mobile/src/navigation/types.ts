@@ -5,18 +5,26 @@ export type HomeStackParamList = {
   Settings: undefined;
 };
 
-export type PlayersStackParamList = {
+/**
+ * The deal screens (picker → Fixed / Transfer / Stake & Profit Split) are registered
+ * in BOTH the Players and the Deals stacks, so each tab has its own independent
+ * back stack: opening a deal from Players returns to Players, from Deals to Deals.
+ */
+export type DealFlowParamList = {
+  DealPicker: { playerId: number };
+  DealFixed: { playerId: number };
+  DealTransfer: { playerId: number };
+  DealProfitSplit: { playerId: number };
+};
+
+export type PlayersStackParamList = DealFlowParamList & {
   PlayersList: undefined;
   PlayerLedger: { playerId: number };
   PlayerPayout: { playerId: number };
 };
 
-export type DealsStackParamList = {
+export type DealsStackParamList = DealFlowParamList & {
   DealsHome: undefined;
-  DealPicker: { playerId: number };
-  DealFixed: { playerId: number };
-  DealTransfer: { playerId: number };
-  DealProfitSplit: { playerId: number };
 };
 
 export type RootTabParamList = {

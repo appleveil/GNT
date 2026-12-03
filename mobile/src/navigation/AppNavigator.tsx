@@ -34,6 +34,8 @@ function Tabs() {
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
+        // Leaving a tab resets its stack to the root, so coming back never resumes a deep screen.
+        popToTopOnBlur: true,
         tabBarActiveTintColor: colors.accentText,
         tabBarInactiveTintColor: colors.textTertiary,
         tabBarStyle,

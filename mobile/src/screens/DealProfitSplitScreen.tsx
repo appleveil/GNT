@@ -8,7 +8,7 @@ import { Banner, Card, Field, LinkButton, MoneyInput, PrimaryButton, RadioOption
 import { api } from '../api/client';
 import { readApiError } from '../api/errors';
 import { useApi } from '../hooks/useApi';
-import type { DealsStackParamList } from '../navigation/types';
+import type { DealFlowParamList } from '../navigation/types';
 import { colors, radii, spacing } from '../theme/tokens';
 import { formatAmountForDisplay, parseAmountInput } from '../utils/amount';
 import { formatDate } from '../utils/format';
@@ -44,7 +44,7 @@ const pct = (v: string) => v.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
 const pctError = (v: string) => (v !== '' && (Number.isNaN(Number(v)) || Number(v) < 0 ? "Can't be negative." : Number(v) > 100 ? "Can't be more than 100%." : null));
 const toIsoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-export default function DealProfitSplitScreen({ route, navigation }: NativeStackScreenProps<DealsStackParamList, 'DealProfitSplit'>) {
+export default function DealProfitSplitScreen({ route, navigation }: NativeStackScreenProps<DealFlowParamList, 'DealProfitSplit'>) {
   const { playerId } = route.params;
   const player = useApi<Player>(`/players/${playerId}/`);
   const status = useApi<ProfitSplitStatus | null>(`/deals/profit-split/${playerId}/`);

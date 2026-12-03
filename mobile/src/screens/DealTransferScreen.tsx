@@ -7,7 +7,7 @@ import { Banner, Card, Field, MoneyInput, PrimaryButton, TextField } from '../co
 import { api } from '../api/client';
 import { readApiError } from '../api/errors';
 import { useApi } from '../hooks/useApi';
-import type { DealsStackParamList } from '../navigation/types';
+import type { DealFlowParamList } from '../navigation/types';
 import { colors, radii, spacing } from '../theme/tokens';
 import { formatAmountForDisplay, parseAmountInput } from '../utils/amount';
 import { N } from '../utils/format';
@@ -20,7 +20,7 @@ import type { Player } from '../types/api';
  * searchable sheet; amount can't exceed the available balance and a reason is
  * required.
  */
-export default function DealTransferScreen({ route, navigation }: NativeStackScreenProps<DealsStackParamList, 'DealTransfer'>) {
+export default function DealTransferScreen({ route, navigation }: NativeStackScreenProps<DealFlowParamList, 'DealTransfer'>) {
   const { playerId } = route.params;
   const player = useApi<Player>(`/players/${playerId}/`);
   const everyone = useApi<Player[]>('/players/');

@@ -6,7 +6,7 @@ import LedgerList from '../components/LedgerList';
 import Page from '../components/Page';
 import { Card } from '../components/ui';
 import { useApi } from '../hooks/useApi';
-import type { DealsStackParamList } from '../navigation/types';
+import type { DealFlowParamList } from '../navigation/types';
 import { colors, radii, spacing } from '../theme/tokens';
 import { N } from '../utils/format';
 import type { LedgerRow, Player, ProfitSplitStatus } from '../types/api';
@@ -18,7 +18,7 @@ import type { LedgerRow, Player, ProfitSplitStatus } from '../types/api';
  * is a UX nicety; the server enforces the same caps. The player's deal history
  * sits underneath, newest first.
  */
-export default function DealPickerScreen({ route, navigation }: NativeStackScreenProps<DealsStackParamList, 'DealPicker'>) {
+export default function DealPickerScreen({ route, navigation }: NativeStackScreenProps<DealFlowParamList, 'DealPicker'>) {
   const { playerId } = route.params;
   const player = useApi<Player>(`/players/${playerId}/`);
   const arrangement = useApi<ProfitSplitStatus | null>(`/deals/profit-split/${playerId}/`);

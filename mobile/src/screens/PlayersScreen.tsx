@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useNavigation, type NavigationProp } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Badge from '../components/Badge';
 import Page from '../components/Page';
@@ -9,7 +9,7 @@ import { Card, Field, MoneyInput, OutlineDangerButton, PrimaryButton, TextField 
 import { api } from '../api/client';
 import { readApiError } from '../api/errors';
 import { useApi } from '../hooks/useApi';
-import type { PlayersStackParamList, RootTabParamList } from '../navigation/types';
+import type { PlayersStackParamList } from '../navigation/types';
 import { colors, radii, spacing } from '../theme/tokens';
 import { formatAmountForDisplay, parseAmountInput } from '../utils/amount';
 import { N } from '../utils/format';
@@ -130,11 +130,8 @@ export default function PlayersScreen() {
               onPress={() => {
                 const id = selected.id;
                 setSelected(null);
-                // The Deals tab is a sibling navigator, so go up to the tab bar first.
-                (nav.getParent() as NavigationProp<RootTabParamList> | undefined)?.navigate('DealsTab', {
-                  screen: 'DealPicker',
-                  params: { playerId: id },
-                });
+                // Pushed onto the Players stack (not the Deals tab), so Back returns here.
+                nav.navigate('DealPicker', { playerId: id });
               }}
             >
               <Text style={styles.secondaryText}>Deal</Text>

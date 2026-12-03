@@ -6,7 +6,7 @@ import { Banner, Card, Field, MoneyInput, PrimaryButton, TextField } from '../co
 import { api } from '../api/client';
 import { readApiError } from '../api/errors';
 import { useApi } from '../hooks/useApi';
-import type { DealsStackParamList } from '../navigation/types';
+import type { DealFlowParamList } from '../navigation/types';
 import { colors, spacing } from '../theme/tokens';
 import { formatAmountForDisplay, parseAmountInput } from '../utils/amount';
 import { N } from '../utils/format';
@@ -18,7 +18,7 @@ import type { GameDay, Player } from '../types/api';
  * caps it at the debt and requires a reason. It's attached to the open game-day
  * if there is one (otherwise it lands on Outstanding). Can't be reversed.
  */
-export default function DealFixedScreen({ route, navigation }: NativeStackScreenProps<DealsStackParamList, 'DealFixed'>) {
+export default function DealFixedScreen({ route, navigation }: NativeStackScreenProps<DealFlowParamList, 'DealFixed'>) {
   const { playerId } = route.params;
   const player = useApi<Player>(`/players/${playerId}/`);
   const openDays = useApi<GameDay[]>('/game-days/', { status: 'OPEN' });
