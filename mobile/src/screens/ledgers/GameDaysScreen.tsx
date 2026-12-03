@@ -1,9 +1,11 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Badge from '../../components/Badge';
 import Page from '../../components/Page';
+import { LinkButton, SegmentedControl } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import type { LedgersStackParamList } from '../../navigation/types';
 import { colors, radii, spacing } from '../../theme/tokens';
@@ -11,15 +13,74 @@ import { describeChipsVariance } from '../../utils/chipsVariance';
 import { N, formatDate } from '../../utils/format';
 import type { GameDay } from '../../types/api';
 
-/** Game-day history, newest first (GET /game-days/). Closed days carry their frozen summary; open ones show "—". */
+type Filter = 'ALL' | 'BALANCED' | 'UNBALANCED';
+
+const toIsoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/**
+ * Game-day history, newest first (GET /game-days/). Closed days carry their frozen summary; open ones show "—".
+ * A calendar picks one date and shows only the game-day(s) that started that day; the filter narrows to nights whose chips
+ * balanced (chips variance of zero) or didn't (a deficit or excess). A day still open has no summary yet, so
+ * it only appears under All.
+ */
 export default function GameDaysScreen() {
   const nav = useNavigation<NativeStackNavigationProp<LedgersStackParamList>>();
   const days = useApi<GameDay[]>('/game-days/');
+  const [date, setDate] = useState(''); // YYYY-MM-DD, '' = any date
+  const [picking, setPicking] = useState(false);
+  const [filter, setFilter] = useState<Filter>('ALL');
+
+  const shown = useMemo(() => {
+    return (days.data ?? []).filter((gd) => {
+      if (filter !== 'ALL') {
+        if (!gd.summary) return false;
+        const balanced = Number(gd.summary.chips_variance) === 0;
+        if (filter === 'BALANCED' ? !balanced : balanced) return false;
+      }
+      return !date || toIsoDate(new Date(gd.started_at)) === date;
+    });
+  }, [days.data, date, filter]);
 
   return (
     <Page underHeader loading={days.loading && !days.data} error={days.error} refreshing={days.refreshing} onRefresh={days.refresh}>
+      {days.data?.length ? (
+        <>
+          <View style={styles.dateRow}>
+            <Pressable onPress={() => setPicking(true)} accessibilityRole="button" accessibilityLabel="Pick a date" style={styles.dateBtn}>
+              <Text style={date ? styles.dateText : styles.datePlaceholder}>{date ? formatDate(`${date}T12:00:00`) : 'Pick a date'}</Text>
+            </Pressable>
+            {date ? <LinkButton title="Clear" onPress={() => setDate('')} /> : null}
+          </View>
+          {picking ? (
+            <View style={{ marginBottom: spacing.md }}>
+              <DateTimePicker
+                value={new Date(`${date || toIsoDate(new Date())}T12:00:00`)}
+                mode="date"
+                maximumDate={new Date()}
+                display={Platform.OS === 'ios' ? 'inline' : 'calendar'}
+                onValueChange={(_e, d) => {
+                  setDate(toIsoDate(d));
+                  if (Platform.OS === 'android') setPicking(false);
+                }}
+                onDismiss={() => setPicking(false)}
+              />
+              {Platform.OS === 'ios' ? <LinkButton title="Done" onPress={() => setPicking(false)} /> : null}
+            </View>
+          ) : null}
+          <SegmentedControl
+            options={[
+              { label: 'Balanced', value: 'BALANCED' },
+              { label: 'All', value: 'ALL' },
+              { label: 'Unbalanced', value: 'UNBALANCED' },
+            ]}
+            value={filter}
+            onChange={setFilter}
+          />
+        </>
+      ) : null}
       {days.data && !days.data.length ? <Text style={styles.muted}>No game-days recorded yet.</Text> : null}
-      {(days.data ?? []).map((gd) => {
+      {days.data?.length && !shown.length ? <Text style={styles.muted}>No game-days match.</Text> : null}
+      {shown.map((gd) => {
         const s = gd.summary;
         const variance = s ? describeChipsVariance(s.chips_variance) : null;
         return (
@@ -56,6 +117,18 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   muted: { fontSize: 13, color: colors.textSecondary },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md },
+  dateBtn: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  dateText: { fontSize: 15, color: colors.textPrimary },
+  datePlaceholder: { fontSize: 15, color: colors.textTertiary },
   card: {
     backgroundColor: colors.surface,
     borderWidth: 1,
