@@ -29,6 +29,15 @@ function formatDate(iso) {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 const N = n => `₦${Number(n).toLocaleString()}`
+
+// Whichever of the optional Per game limits are set, joined with a middot.
+function limitsText(a) {
+  return [
+    a.max_cumulative_value ? `${N(a.max_cumulative_value)} max total` : null,
+    a.ends_at ? `last game-day ${formatDate(a.ends_at)}` : null,
+    a.max_resets ? `${a.max_resets} game${a.max_resets === 1 ? '' : 's'}` : null,
+  ].filter(Boolean).join(' \u00b7 ')
+}
 </script>
 
 <template>
@@ -55,6 +64,23 @@ const N = n => `₦${Number(n).toLocaleString()}`
       </div>
     </div>
 
+    <div class="status-grid">
+      <div class="status-box">
+        <div class="status-label">Payout cuts taken</div>
+        <div class="status-value">{{ N(status.cumulative_returned) }}</div>
+      </div>
+      <div class="status-box">
+        <div class="status-label">Result</div>
+        <div class="status-value" :class="Number(status.net_result) > 0 ? 'result--pos' : Number(status.net_result) < 0 ? 'result--neg' : ''">
+          {{ Number(status.net_result) > 0 ? '+' : '' }}{{ N(status.net_result) }}
+        </div>
+      </div>
+      <div v-if="status.arrangement.reset_cadence === 'INDEFINITE'" class="status-box">
+        <div class="status-label">At risk</div>
+        <div class="status-value">{{ N(status.at_risk) }}</div>
+      </div>
+    </div>
+
     <p v-if="status.is_exhausted" class="exhausted-note">Exhausted — {{ status.exhausted_reason }}</p>
 
     <div class="config-lines">
@@ -62,8 +88,15 @@ const N = n => `₦${Number(n).toLocaleString()}`
         <span class="config-key">Stake</span>
         <span>
           {{ status.arrangement.house_stake_pct }}% of buy-in, capped at {{ N(status.arrangement.cap_amount) }}
-          {{ status.arrangement.reset_cadence === 'ONE_OFF' ? 'total' : 'per game' }}
+          {{ status.arrangement.reset_cadence === 'ONE_OFF' ? 'total' : 'per game' }}<template v-if="status.arrangement.reset_cadence === 'INDEFINITE'">, {{ N(status.arrangement.max_cumulative_value) }} max at risk</template>
         </span>
+      </div>
+      <div
+        v-if="status.arrangement.reset_cadence === 'PER_GAME' && (status.arrangement.max_cumulative_value || status.arrangement.ends_at || status.arrangement.max_resets)"
+        class="config-line"
+      >
+        <span class="config-key">Limits</span>
+        <span>{{ limitsText(status.arrangement) }}</span>
       </div>
       <div class="config-line">
         <span class="config-key">Payout</span>
@@ -87,6 +120,8 @@ const N = n => `₦${Number(n).toLocaleString()}`
 .status-box { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
 .status-label { font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-tertiary); margin-bottom: 4px; }
 .status-value { font-family: var(--font-mono); font-weight: 700; font-size: 15px; color: var(--text-primary); }
+.result--pos { color: var(--success-text); }
+.result--neg { color: var(--danger-text); }
 .exhausted-note { font-size: 12px; color: var(--warning-text); background: var(--warning-bg); border-radius: var(--radius-sm); padding: 8px 10px; margin: 0 0 12px; }
 
 .config-lines { border-top: 1px solid var(--border); padding-top: 12px; margin-bottom: 14px; }

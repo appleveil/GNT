@@ -68,7 +68,7 @@ export type ProfitSplitArrangement = {
   player: number;
   house_stake_pct: string;
   cap_amount: string;
-  reset_cadence: 'ONE_OFF' | 'PER_GAME';
+  reset_cadence: 'ONE_OFF' | 'PER_GAME' | 'INDEFINITE';
   ends_at: string | null;
   max_resets: number | null;
   max_cumulative_value: string | null;
@@ -86,7 +86,23 @@ export type ProfitSplitStatus = {
   arrangement: ProfitSplitArrangement;
   covered_this_period: string;
   cumulative_covered: string;
+  /** What the house has taken back from this deal (its payout cuts, "SPA In"). */
+  cumulative_returned: string;
+  /** Returns − stake covered: positive = in profit, negative = at a loss. */
+  net_result: string;
+  /** Net exposure (stake covered − payout cuts, ≥ 0) for Indefinite deals; gross covered otherwise. */
+  at_risk: string;
   available_stake_this_period: string;
   is_exhausted: boolean;
   exhausted_reason: string | null;
+};
+
+/** A row of GET /deals/profit-split/active/: the arrangement plus its whole-life result. */
+export type ActiveDeal = ProfitSplitArrangement & {
+  stake_total: string;
+  return_total: string;
+  /** Returns − stake: positive = in profit, negative = at a loss. */
+  net: string;
+  /** net as a % of stake covered; null when no stake has been covered (payout-only deal, or no activity yet). */
+  net_pct: string | null;
 };

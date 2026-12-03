@@ -22,18 +22,22 @@ import type { Player, ProfitSplitStatus } from '../types/api';
  *    sends CUSTOM_RATIO with 0% (a harmless no-op, never omitted fields).
  *  - A deal with no end condition runs until it is ended ("Indefinite").
  *  - Ending an arrangement is confirm-only: the backend takes no reason.
- * End conditions (only when stake renews per game), in the order the server
- * checks them — whichever is reached first ends the deal: max total value,
- * end date, number of games.
+ * Resets: One-off (the cap is a lifetime total), Per game (the cap refills each game;
+ * optional end conditions, checked in the order the server checks them — whichever is
+ * reached first ends stake cover: max total value, last covered game-day, number of
+ * games), or Indefinitely (the cap refills each game and a max total value is REQUIRED;
+ * the house's exposure is net of its payout cuts, so returns free the limit up again).
+ * The payout cut is taken for as long as the deal is open, whatever the stake is doing.
  */
 
-type Cadence = 'ONE_OFF' | 'PER_GAME';
+type Cadence = 'ONE_OFF' | 'PER_GAME' | 'INDEFINITE';
 type Basis = 'BEFORE_BUYIN' | 'AFTER_BUYIN';
 type Method = 'STAKE_RATIO' | 'CUSTOM_RATIO' | 'FIXED';
 
 const CADENCE_OPTIONS: { label: string; value: Cadence }[] = [
   { label: 'One-off', value: 'ONE_OFF' },
   { label: 'Per game', value: 'PER_GAME' },
+  { label: 'Indefinitely', value: 'INDEFINITE' },
 ];
 const BASIS_OPTIONS: { label: string; value: Basis }[] = [
   { label: 'Before buy-in', value: 'BEFORE_BUYIN' },
@@ -79,7 +83,8 @@ export default function DealProfitSplitScreen({ route, navigation }: NativeStack
   const stakeRatioAllowed = stakeOn && Number(housePct) > 0;
   const housePctErr = stakeOn ? pctError(housePct) : null;
   const customPctErr = payoutOn && method === 'CUSTOM_RATIO' ? pctError(customPct) : null;
-  const canSubmit = (stakeOn || payoutOn) && !housePctErr && !customPctErr && !submitting;
+  const indefiniteNeedsMax = stakeOn && cadence === 'INDEFINITE' && !(Number(maxValue) > 0);
+  const canSubmit = (stakeOn || payoutOn) && !housePctErr && !customPctErr && !indefiniteNeedsMax && !submitting;
 
   function toggleStake(on: boolean) {
     setStakeOn(on);
@@ -98,11 +103,13 @@ export default function DealProfitSplitScreen({ route, navigation }: NativeStack
         cap_amount: stakeOn ? String(Number(cap) || 0) : '0',
         reset_cadence: stakeOn ? cadence : 'ONE_OFF',
       };
-      if (stakeOn && cadence !== 'ONE_OFF') {
+      if (stakeOn && cadence === 'PER_GAME') {
+        // Only the calendar date matters to the server: it is the last game-day that gets cover.
         if (endsOn) payload.ends_at = new Date(endsOn).toISOString();
         if (maxGames) payload.max_resets = Number(maxGames);
         if (maxValue) payload.max_cumulative_value = String(Number(maxValue) || 0);
       }
+      if (stakeOn && cadence === 'INDEFINITE') payload.max_cumulative_value = String(Number(maxValue) || 0);
       if (payoutOn) {
         payload.payout_basis = basis;
         payload.payout_split_method = method;
@@ -189,7 +196,21 @@ export default function DealProfitSplitScreen({ route, navigation }: NativeStack
                     <Field label="Resets">
                       <SegmentedControl options={CADENCE_OPTIONS} value={cadence} onChange={setCadence} />
                     </Field>
-                    {cadence !== 'ONE_OFF' ? (
+                    {cadence === 'INDEFINITE' ? (
+                      <Field
+                        label="Max total value covered"
+                        required
+                        helper="The most the house can have at risk at once, after what it takes back at payout. Stake stays available while it's under this."
+                      >
+                        <MoneyInput
+                          value={formatAmountForDisplay(maxValue)}
+                          onChangeText={(v) => setMaxValue(parseAmountInput(v))}
+                          placeholder="0"
+                          keyboardType="number-pad"
+                        />
+                      </Field>
+                    ) : null}
+                    {cadence === 'PER_GAME' ? (
                       <>
                         <Field label="Max total value covered" optional>
                           <MoneyInput
@@ -199,7 +220,11 @@ export default function DealProfitSplitScreen({ route, navigation }: NativeStack
                             keyboardType="number-pad"
                           />
                         </Field>
-                        <Field label="Ends on" optional helper="Can't be in the past. Leave empty to run until ended.">
+                        <Field
+                          label="Last covered game-day"
+                          optional
+                          helper="Game-days that start on this date, or after midnight but before 6am the next morning, still get cover. Leave empty to run until ended."
+                        >
                           <Pressable onPress={() => setShowPicker(true)} style={styles.dateInput}>
                             <Text style={endsOn ? styles.dateText : styles.datePlaceholder}>
                               {endsOn ? formatDate(new Date(`${endsOn}T12:00:00`).toISOString()) : 'No end date'}

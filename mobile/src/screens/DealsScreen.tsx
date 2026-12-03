@@ -3,14 +3,14 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Tex
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronRightIcon, PlusIcon, SearchIcon } from '../components/icons';
+import { PlusIcon, SearchIcon } from '../components/icons';
 import Sheet from '../components/Sheet';
 import { Banner, Screen, TextField } from '../components/ui';
 import { useApi } from '../hooks/useApi';
 import type { DealsStackParamList } from '../navigation/types';
 import { colors, fonts, radii, spacing } from '../theme/tokens';
 import { N } from '../utils/format';
-import type { Player } from '../types/api';
+import type { ActiveDeal, Player } from '../types/api';
 
 /**
  * Deals home, styled to design/Main.dc.html: a fixed header and search box over a
@@ -29,24 +29,43 @@ const initialsOf = (name: string) =>
     .slice(0, 2)
     .toUpperCase();
 
+const pctText = (pct: number) => `${Math.abs(pct).toFixed(1).replace(/\.0$/, '')}%`;
+
+/**
+ * The deal's result over its whole life — stake covered vs payout cuts taken. The absolute
+ * amount in the normal text colour, then the percentage (of the stake covered) in
+ * parentheses, coloured green for profit, red for a loss, grey at 0%. A payout-only deal has
+ * no stake, so no percentage: its amount is shown signed instead so the direction isn't lost.
+ */
+function DealResult({ deal }: { deal: ActiveDeal }) {
+  const net = Number(deal.net);
+  const tone = net > 0 ? colors.successText : net < 0 ? colors.dangerText : colors.textTertiary;
+  return (
+    <Text style={styles.result}>
+      {deal.net_pct !== null ? N(Math.abs(net)) : net > 0 ? `+${N(net)}` : N(net)}
+      {deal.net_pct !== null ? <Text style={{ color: tone }}> ({pctText(Number(deal.net_pct))})</Text> : null}
+    </Text>
+  );
+}
+
 export default function DealsScreen() {
   const nav = useNavigation<NativeStackNavigationProp<DealsStackParamList>>();
   const insets = useSafeAreaInsets();
   const players = useApi<Player[]>('/players/');
-  const deals = useApi<{ player: number }[]>('/deals/profit-split/active/');
+  const deals = useApi<ActiveDeal[]>('/deals/profit-split/active/');
   const [search, setSearch] = useState('');
 
   const [adding, setAdding] = useState(false);
   const [pickSearch, setPickSearch] = useState('');
 
-  const dealIds = useMemo(() => new Set((deals.data ?? []).map((d) => d.player)), [deals.data]);
+  const dealByPlayer = useMemo(() => new Map((deals.data ?? []).map((d) => [d.player, d])), [deals.data]);
   // The page lists only players with an active deal; "+" reaches everyone else.
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const active = (players.data ?? []).filter((p) => dealIds.has(p.id));
+    const active = (players.data ?? []).filter((p) => dealByPlayer.has(p.id));
     if (!q) return active;
     return active.filter((p) => p.display_name.toLowerCase().includes(q) || p.account_code.toLowerCase().includes(q));
-  }, [players.data, dealIds, search]);
+  }, [players.data, dealByPlayer, search]);
 
   const candidates = useMemo(() => {
     const q = pickSearch.trim().toLowerCase();
@@ -58,9 +77,6 @@ export default function DealsScreen() {
     setPickSearch('');
     nav.navigate('DealPicker', { playerId: id });
   }
-
-  const balanceText = (b: number) => (b > 0 ? `+${N(b)}` : N(b));
-  const balanceColor = (b: number) => (b > 0 ? colors.successText : b < 0 ? colors.dangerText : colors.textTertiary);
 
   return (
     <Screen>
@@ -120,7 +136,7 @@ export default function DealsScreen() {
             )
           }
           renderItem={({ item: p }) => {
-            const bal = Number(p.balance);
+            const deal = dealByPlayer.get(p.id);
             return (
               <Pressable
                 onPress={() => nav.navigate('DealPicker', { playerId: p.id })}
@@ -135,8 +151,7 @@ export default function DealsScreen() {
                   </Text>
                   <Text style={styles.ps}>Profit split active</Text>
                 </View>
-                <Text style={[styles.balance, { color: balanceColor(bal) }]}>{balanceText(bal)}</Text>
-                <ChevronRightIcon color={colors.textTertiary} />
+                {deal ? <DealResult deal={deal} /> : null}
               </Pressable>
             );
           }}
@@ -148,20 +163,16 @@ export default function DealsScreen() {
           <TextField value={pickSearch} onChangeText={setPickSearch} placeholder="Search players…" autoCapitalize="none" />
         </View>
         {!candidates.length ? <Text style={styles.empty}>No players match.</Text> : null}
-        {candidates.map((p) => {
-          const bal = Number(p.balance);
-          return (
-            <Pressable key={p.id} onPress={() => choosePlayer(p.id)} style={styles.pickRow}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{initialsOf(p.display_name)}</Text>
-              </View>
-              <Text style={[styles.name, { flex: 1 }]} numberOfLines={1}>
-                {p.display_name}
-              </Text>
-              <Text style={[styles.balance, { color: balanceColor(bal) }]}>{balanceText(bal)}</Text>
-            </Pressable>
-          );
-        })}
+        {candidates.map((p) => (
+          <Pressable key={p.id} onPress={() => choosePlayer(p.id)} style={styles.pickRow}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{initialsOf(p.display_name)}</Text>
+            </View>
+            <Text style={[styles.name, { flex: 1 }]} numberOfLines={1}>
+              {p.display_name}
+            </Text>
+          </Pressable>
+        ))}
       </Sheet>
     </Screen>
   );
@@ -226,5 +237,5 @@ const styles = StyleSheet.create({
   avatarText: { fontSize: 14, fontWeight: '600', color: colors.accentText },
   name: { fontSize: 14.5, fontWeight: '600', color: colors.textPrimary },
   ps: { fontSize: 11, fontWeight: '600', color: colors.accentText },
-  balance: { fontFamily: fonts.mono, fontSize: 13.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  result: { fontFamily: fonts.mono, fontSize: 13.5, fontWeight: '600', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
 });

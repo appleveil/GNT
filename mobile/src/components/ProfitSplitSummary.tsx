@@ -16,6 +16,7 @@ const METHOD = {
 
 export default function ProfitSplitSummary({ status, onEnd }: { status: ProfitSplitStatus; onEnd?: () => void }) {
   const a = status.arrangement;
+  const net = Number(status.net_result);
   return (
     <View style={styles.card}>
       <View style={styles.head}>
@@ -28,6 +29,15 @@ export default function ProfitSplitSummary({ status, onEnd }: { status: ProfitSp
         <Box label="Cumulative covered" value={N(status.cumulative_covered)} />
         <Box label="Available this period" value={N(status.available_stake_this_period)} />
       </View>
+      <View style={styles.grid}>
+        <Box label="Payout cuts taken" value={N(status.cumulative_returned)} />
+        <Box
+          label="Result"
+          value={`${net > 0 ? '+' : ''}${N(net)}`}
+          color={net > 0 ? colors.successText : net < 0 ? colors.dangerText : undefined}
+        />
+        {a.reset_cadence === 'INDEFINITE' ? <Box label="At risk" value={N(status.at_risk)} /> : null}
+      </View>
 
       {status.is_exhausted ? <Text style={styles.exhausted}>Exhausted — {status.exhausted_reason}</Text> : null}
 
@@ -36,8 +46,23 @@ export default function ProfitSplitSummary({ status, onEnd }: { status: ProfitSp
           <Text style={styles.key}>Stake</Text>
           <Text style={styles.val}>
             {a.house_stake_pct}% of buy-in, capped at {N(a.cap_amount)} {a.reset_cadence === 'ONE_OFF' ? 'total' : 'per game'}
+            {a.reset_cadence === 'INDEFINITE' ? `, ${N(a.max_cumulative_value)} max at risk` : ''}
           </Text>
         </View>
+        {a.reset_cadence === 'PER_GAME' && (a.max_cumulative_value || a.ends_at || a.max_resets) ? (
+          <View style={styles.line}>
+            <Text style={styles.key}>Limits</Text>
+            <Text style={styles.val}>
+              {[
+                a.max_cumulative_value ? `${N(a.max_cumulative_value)} max total` : null,
+                a.ends_at ? `last game-day ${formatDate(a.ends_at)}` : null,
+                a.max_resets ? `${a.max_resets} game${a.max_resets === 1 ? '' : 's'}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.line}>
           <Text style={styles.key}>Payout</Text>
           <Text style={styles.val}>
@@ -53,11 +78,11 @@ export default function ProfitSplitSummary({ status, onEnd }: { status: ProfitSp
   );
 }
 
-function Box({ label, value }: { label: string; value: string }) {
+function Box({ label, value, color }: { label: string; value: string; color?: string }) {
   return (
     <View style={styles.box}>
       <Text style={styles.boxLabel}>{label}</Text>
-      <Text style={styles.boxValue}>{value}</Text>
+      <Text style={[styles.boxValue, color ? { color } : null]}>{value}</Text>
     </View>
   );
 }

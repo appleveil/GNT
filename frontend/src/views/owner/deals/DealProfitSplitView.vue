@@ -109,7 +109,9 @@ const { touched, errors, isValid, formError, touch, applyServerErrors } = useFor
     rules: [v => (payoutOn.value && payoutSplitMethod.value === 'CUSTOM_RATIO' ? minPct()(v) || maxPct()(v) : null)],
   },
 })
-const canSubmit = computed(() => (stakeOn.value || payoutOn.value) && isValid.value)
+// An Indefinite deal's max total value covered is required (it is the only limit).
+const indefiniteNeedsMax = computed(() => stakeOn.value && resetCadence.value === 'INDEFINITE' && !(Number(maxCumulativeValue.value) > 0))
+const canSubmit = computed(() => (stakeOn.value || payoutOn.value) && isValid.value && !indefiniteNeedsMax.value)
 
 async function onSubmit() {
   if (!canSubmit.value) return
@@ -121,10 +123,14 @@ async function onSubmit() {
       cap_amount: stakeOn.value ? (Number(capAmount.value) || 0).toFixed(0) : '0',
       reset_cadence: stakeOn.value ? resetCadence.value : 'ONE_OFF',
     }
-    if (stakeOn.value && resetCadence.value !== 'ONE_OFF') {
+    if (stakeOn.value && resetCadence.value === 'PER_GAME') {
+      // Only the calendar date matters to the server: it is the last game-day that gets cover.
       if (endsAt.value) payload.ends_at = new Date(endsAt.value).toISOString()
       if (maxResets.value) payload.max_resets = Number(maxResets.value)
       if (maxCumulativeValue.value) payload.max_cumulative_value = (Number(maxCumulativeValue.value) || 0).toFixed(0)
+    }
+    if (stakeOn.value && resetCadence.value === 'INDEFINITE') {
+      payload.max_cumulative_value = (Number(maxCumulativeValue.value) || 0).toFixed(0)
     }
     if (payoutOn.value) {
       payload.payout_basis = payoutBasis.value
@@ -148,7 +154,7 @@ async function onSubmit() {
   }
 }
 
-const RESET_CADENCE_LABEL = { ONE_OFF: 'One-off', PER_GAME: 'Per game' }
+const RESET_CADENCE_LABEL = { ONE_OFF: 'One-off', PER_GAME: 'Per game', INDEFINITE: 'Indefinitely' }
 
 const N = n => `₦${Number(n).toLocaleString()}`
 </script>
@@ -201,13 +207,24 @@ const N = n => `₦${Number(n).toLocaleString()}`
               <select v-model="resetCadence" class="ff">
                 <option value="ONE_OFF">One-off (no reset)</option>
                 <option value="PER_GAME">Per game</option>
+                <option value="INDEFINITE">Indefinitely</option>
               </select>
             </label>
             <!-- Order matches the end-condition check itself (whichever is
                  reached first ends the arrangement — see
                  selectors.profit_split_status): max total value, then end
                  date, then number of games. -->
-            <template v-if="resetCadence !== 'ONE_OFF'">
+            <!-- Indefinitely: the cap refills each game and a max total value is REQUIRED. The
+                 house's exposure is net of its payout cuts, so returns free the limit up again. -->
+            <label v-if="resetCadence === 'INDEFINITE'" class="field">
+              <span class="field-label">Max total value covered <span class="req">*</span></span>
+              <input
+                :value="displayMaxCumulativeValue" type="text" inputmode="numeric" placeholder="0" class="ff"
+                @input="e => { maxCumulativeValue = parseAmountInput(e.target.value); e.target.value = displayMaxCumulativeValue }"
+              />
+              <span class="field-hint">The most the house can have at risk at once, after what it takes back at payout. Stake stays available while it's under this.</span>
+            </label>
+            <template v-if="resetCadence === 'PER_GAME'">
               <label class="field">
                 <span class="field-label">Max total value covered <span class="optional">(optional)</span></span>
                 <input
@@ -216,8 +233,9 @@ const N = n => `₦${Number(n).toLocaleString()}`
                 />
               </label>
               <label class="field">
-                <span class="field-label">Ends on <span class="optional">(optional)</span></span>
+                <span class="field-label">Last covered game-day <span class="optional">(optional)</span></span>
                 <input v-model="endsAt" type="date" class="ff" />
+                <span class="field-hint">Game-days that start on this date, or after midnight but before 6am the next morning, still get cover. Leave empty to run until ended.</span>
               </label>
               <label class="field">
                 <span class="field-label">Number of games <span class="optional">(optional)</span></span>
@@ -339,6 +357,8 @@ const N = n => `₦${Number(n).toLocaleString()}`
 .field { display: block; margin-top: 14px; }
 .field-label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
 .optional { font-weight: 400; color: var(--text-tertiary); }
+.req { color: var(--danger-text); }
+.field-hint { display: block; font-size: 11.5px; color: var(--text-tertiary); line-height: 1.4; margin-top: 6px; }
 .ff {
   width: 100%;
   height: var(--control-row-min);
