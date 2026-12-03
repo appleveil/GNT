@@ -375,6 +375,14 @@ class ProfitSplitArrangement(models.Model):
         # game-days the arrangement actually saw stake activity on — see
         # selectors.profit_split_status.
         PER_GAME = 'PER_GAME', 'Per game'
+        # Added 2026-12-03. The cap refills each game-day (like PER_GAME), and
+        # the house's total exposure is limited by max_cumulative_value, which
+        # is REQUIRED. Exposure is net of what the house has taken back: stake
+        # covered minus its payout cuts (SPA In), never below zero. So stake
+        # stays available for as long as that net exposure is under the max —
+        # a revolving limit rather than a lifetime total. No end date and no
+        # number of games; it runs until the Owner ends it.
+        INDEFINITE = 'INDEFINITE', 'Indefinitely'
 
     class PayoutBasis(models.TextChoices):
         BEFORE_BUYIN = 'BEFORE_BUYIN', 'Before buy-in'
@@ -392,10 +400,15 @@ class ProfitSplitArrangement(models.Model):
     house_stake_pct = models.DecimalField(max_digits=5, decimal_places=2)  # 0-100
     cap_amount = models.DecimalField(max_digits=14, decimal_places=0)  # per-game ceiling (ONE_OFF: lifetime)
     reset_cadence = models.CharField(max_length=10, choices=ResetCadence.choices, default=ResetCadence.ONE_OFF)
-    # The following three only apply when reset_cadence != ONE_OFF, and are
-    # all optional. Whichever is reached first ends the arrangement — in
-    # priority order (per explicit instruction, 2026-10-02): total value →
-    # end date → number of games. See selectors.profit_split_status.
+    # The following three only apply when reset_cadence != ONE_OFF. For PER_GAME
+    # they are all optional; for INDEFINITE only max_cumulative_value applies and
+    # it is required. Whichever is reached first ends stake cover — in priority
+    # order (per explicit instruction, 2026-10-02): total value → end date →
+    # number of games. See selectors.profit_split_status.
+    # `ends_at`: only its calendar DATE in the club's timezone (Africa/Lagos)
+    # matters — it is the LAST game-day that gets stake cover, where a game-day
+    # counts as that date if it STARTED before 06:00 the next morning (so a
+    # very late start still counts). See selectors.profit_split_status.
     ends_at = models.DateTimeField(null=True, blank=True)
     max_resets = models.PositiveIntegerField(null=True, blank=True)  # number of GAMES, not periods — see ResetCadence
     max_cumulative_value = models.DecimalField(max_digits=14, decimal_places=0, null=True, blank=True)

@@ -1263,8 +1263,15 @@ def _validate_profit_split_arrangement(
     if reset_cadence == ProfitSplitArrangement.ResetCadence.ONE_OFF:
         if ends_at or max_resets or max_cumulative_value:
             raise InvalidStateError(
-                'End date / number of games / max value only apply to a Per game reset.'
+                'End date / number of games / max value only apply to a Per game or Indefinite reset.'
             )
+    if reset_cadence == ProfitSplitArrangement.ResetCadence.INDEFINITE:
+        if max_cumulative_value is None:
+            raise InvalidStateError('An Indefinite deal requires a max total value covered.')
+        if max_cumulative_value <= 0:
+            raise InvalidStateError('Max total value covered must be greater than zero.')
+        if ends_at or max_resets:
+            raise InvalidStateError('An Indefinite deal has no end date or number of games — only a max total value.')
     if max_resets is not None and max_resets <= 0:
         raise InvalidStateError('Number of games must be a positive number.')
     if max_cumulative_value is not None and max_cumulative_value < 0:

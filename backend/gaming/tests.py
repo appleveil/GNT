@@ -4578,3 +4578,195 @@ class DiscardEmptyGameDayTests(APITestCase):
         self.assertTrue(self.client.get(url).data['can_discard'])
         self._record(Transaction.Type.CHIPS_OUT, 500000)
         self.assertFalse(self.client.get(url).data['can_discard'])
+
+
+class ProfitSplitIndefiniteTests(APITestCase):
+    """
+    The "Indefinitely" reset (2026-12-03): cap per game plus a REQUIRED max total
+    value, measured against net exposure (stake covered minus the house's payout
+    cuts, never below zero), so returns free the limit up again. The payout cut
+    never depends on stake being available.
+    """
+
+    def setUp(self):
+        self.owner = StaffUser.objects.create_user(username='owner_ind', password='x', role=StaffUser.Role.OWNER)
+        self.cashier = StaffUser.objects.create_user(username='cashier_ind', password='x', role=StaffUser.Role.CASHIER)
+        self.player = Player.objects.create(account_code='WWI IND1', display_name='Indefinite Player')
+        self.opponent = Player.objects.create(account_code='WWI IND2', display_name='Indefinite Opponent')
+        self.fm = FloorManager(name='Indefinite Floor Boss', created_by=self.owner)
+        self.fm.set_pin('6666')
+        self.fm.save()
+        self.next_number = 90
+
+    def _open_game_day(self, started_at=None):
+        self.next_number += 1
+        game_day = services.open_game_day(self.next_number, started_at or timezone.now(), self.owner)
+        # Chips returned can never exceed chips issued game-day-wide, so a big opponent
+        # buy-in keeps cash-out figures below clear of that unrelated check.
+        self._chips(Transaction.Type.CHIPS_OUT, 2000000, game_day, self.opponent)
+        return game_day
+
+    def _chips(self, type, amount, game_day, player=None):
+        return services.record_transaction(
+            type=type, amount=Decimal(amount), recorded_by=self.cashier, game_day=game_day,
+            player=player or self.player, floor_manager_id=self.fm.pk, floor_manager_pin='6666',
+        )
+
+    def _deal(self, **overrides):
+        kwargs = dict(
+            house_stake_pct=Decimal(50), cap_amount=Decimal(100000),
+            reset_cadence=ProfitSplitArrangement.ResetCadence.INDEFINITE, max_cumulative_value=Decimal(250000),
+        )
+        kwargs.update(overrides)
+        return services.create_profit_split_arrangement(self.player, self.owner, **kwargs)
+
+    # --- validation ---
+
+    def test_max_total_value_is_required(self):
+        with self.assertRaises(InvalidStateError):
+            self._deal(max_cumulative_value=None)
+
+    def test_max_total_value_must_be_positive(self):
+        with self.assertRaises(InvalidStateError):
+            self._deal(max_cumulative_value=Decimal(0))
+
+    def test_no_end_date_or_number_of_games(self):
+        with self.assertRaises(InvalidStateError):
+            self._deal(ends_at=timezone.now() + timedelta(days=30))
+        with self.assertRaises(InvalidStateError):
+            self._deal(max_resets=3)
+
+    def test_a_valid_indefinite_deal_is_created(self):
+        arrangement = self._deal()
+        self.assertEqual(arrangement.reset_cadence, ProfitSplitArrangement.ResetCadence.INDEFINITE)
+        self.assertIsNone(arrangement.ends_at)
+
+    # --- the revolving limit ---
+
+    def test_limit_is_net_of_payout_cuts_and_refills_the_cap_each_game(self):
+        arrangement = self._deal()
+
+        # Game 1: a 400,000 buy-in; 50% would be 200,000 but tonight's cap is 100,000.
+        game_1 = self._open_game_day()
+        self._chips(Transaction.Type.CHIPS_OUT, 400000, game_1)
+        status = selectors.profit_split_status(arrangement, game_day=game_1)
+        self.assertEqual(status['cumulative_covered'], Decimal(100000))
+        self.assertEqual(status['at_risk'], Decimal(100000))
+        # Another buy-in the same night gets nothing more — the per-game cap is used.
+        self._chips(Transaction.Type.CHIPS_OUT, 400000, game_1)
+        self.assertEqual(selectors.profit_split_status(arrangement, game_day=game_1)['cumulative_covered'], Decimal(100000))
+
+        # Game 2: a fresh cap.
+        game_2 = self._open_game_day()
+        self._chips(Transaction.Type.CHIPS_OUT, 400000, game_2)
+        self.assertEqual(selectors.profit_split_status(arrangement, game_day=game_2)['at_risk'], Decimal(200000))
+
+        # Game 3: only 50,000 of the 250,000 max is left, so the house covers 50,000.
+        game_3 = self._open_game_day()
+        self._chips(Transaction.Type.CHIPS_OUT, 400000, game_3)
+        status = selectors.profit_split_status(arrangement, game_day=game_3)
+        self.assertEqual(status['cumulative_covered'], Decimal(250000))
+        self.assertTrue(status['is_exhausted'])
+        self.assertEqual(status['exhausted_reason'], 'max cumulative value reached')
+
+        # Game 4: used up, so nothing is covered...
+        game_4 = self._open_game_day()
+        self._chips(Transaction.Type.CHIPS_OUT, 400000, game_4)
+        self.assertEqual(selectors.profit_split_status(arrangement, game_day=game_4)['cumulative_covered'], Decimal(250000))
+        # ...but the house still takes its payout cut (stake ratio, 50% of the 600,000 profit).
+        self._chips(Transaction.Type.CHIPS_IN, 1000000, game_4)
+        cut = Transaction.objects.get(type=Transaction.Type.PROFIT_SPLIT_RETURN, game_day=game_4, player=self.player)
+        self.assertEqual(cut.amount, Decimal(300000))
+
+        # Returns of 300,000 exceed the 250,000 covered, so exposure is back to zero
+        # (never negative) and the limit has refilled.
+        game_5 = self._open_game_day()
+        status = selectors.profit_split_status(arrangement, game_day=game_5)
+        self.assertEqual(status['cumulative_returned'], Decimal(300000))
+        self.assertEqual(status['net_result'], Decimal(50000))
+        self.assertEqual(status['at_risk'], Decimal(0))
+        self.assertFalse(status['is_exhausted'])
+        self.assertEqual(status['available_stake_this_period'], Decimal(100000))  # cap per game, 250,000 room
+
+    def test_one_off_and_per_game_still_use_the_gross_total(self):
+        # Returns must NOT free up room under Per game: exposure there is gross.
+        arrangement = self._deal(reset_cadence=ProfitSplitArrangement.ResetCadence.PER_GAME, max_cumulative_value=Decimal(100000))
+        game_day = self._open_game_day()
+        self._chips(Transaction.Type.CHIPS_OUT, 400000, game_day)
+        self._chips(Transaction.Type.CHIPS_IN, 1000000, game_day)
+        status = selectors.profit_split_status(arrangement, game_day=game_day)
+        self.assertEqual(status['at_risk'], Decimal(100000))  # gross covered, despite the returns
+        self.assertTrue(status['is_exhausted'])
+
+    # --- the end date ---
+
+    def _local(self, year, month, day, hour, minute=0):
+        from datetime import datetime
+        return timezone.make_aware(datetime(year, month, day, hour, minute), timezone.get_current_timezone())
+
+    def test_end_date_is_the_last_covered_game_day_by_its_start_time(self):
+        # Last covered game-day: 10 Mar 2027. A game-day counts if it STARTED before
+        # 06:00 on the 11th — so a late-starting night still gets cover.
+        arrangement = self._deal(
+            reset_cadence=ProfitSplitArrangement.ResetCadence.PER_GAME, max_cumulative_value=None,
+            ends_at=self._local(2027, 3, 10, 12),
+        )
+        evening = self._open_game_day(self._local(2027, 3, 10, 20))
+        after_midnight = self._open_game_day(self._local(2027, 3, 11, 1, 30))
+        just_before_cutoff = self._open_game_day(self._local(2027, 3, 11, 5, 59))
+        at_cutoff = self._open_game_day(self._local(2027, 3, 11, 6, 0))
+        later = self._open_game_day(self._local(2027, 3, 11, 20))
+        for covered in (evening, after_midnight, just_before_cutoff):
+            self.assertFalse(selectors.profit_split_status(arrangement, game_day=covered)['is_exhausted'])
+        for ended in (at_cutoff, later):
+            status = selectors.profit_split_status(arrangement, game_day=ended)
+            self.assertTrue(status['is_exhausted'])
+            self.assertEqual(status['exhausted_reason'], 'end date reached')
+
+    def test_end_date_stored_as_midnight_utc_still_means_that_lagos_date(self):
+        # Deals saved before this change store the picked date as midnight UTC (01:00 Lagos).
+        from datetime import datetime, timezone as dt_timezone
+        arrangement = self._deal(
+            reset_cadence=ProfitSplitArrangement.ResetCadence.PER_GAME, max_cumulative_value=None,
+            ends_at=datetime(2027, 3, 10, 0, 0, tzinfo=dt_timezone.utc),
+        )
+        on_the_date = self._open_game_day(self._local(2027, 3, 10, 21))
+        next_evening = self._open_game_day(self._local(2027, 3, 11, 21))
+        self.assertFalse(selectors.profit_split_status(arrangement, game_day=on_the_date)['is_exhausted'])
+        self.assertTrue(selectors.profit_split_status(arrangement, game_day=next_evening)['is_exhausted'])
+
+    # --- the profit indicator ---
+
+    def test_profit_results_per_deal_and_on_the_active_endpoint(self):
+        # Worked example: buy-in 500,000, stake 40% capped at 100,000/game; 800,000 back.
+        # Stake covered 100,000, payout cut 120,000 => +20,000, i.e. +20% of the stake.
+        arrangement = self._deal(
+            house_stake_pct=Decimal(40), cap_amount=Decimal(100000),
+            reset_cadence=ProfitSplitArrangement.ResetCadence.ONE_OFF, max_cumulative_value=None,
+        )
+        game_day = self._open_game_day()
+        self._chips(Transaction.Type.CHIPS_OUT, 500000, game_day)
+        # Before any cash-out the house is at a loss: -100,000 on 100,000 staked.
+        result = selectors.profit_split_results([arrangement.id])[arrangement.id]
+        self.assertEqual((result['net'], result['net_pct']), (Decimal(-100000), Decimal('-100.0')))
+        self._chips(Transaction.Type.CHIPS_IN, 800000, game_day)
+        result = selectors.profit_split_results([arrangement.id])[arrangement.id]
+        self.assertEqual(result['stake_total'], Decimal(100000))
+        self.assertEqual(result['return_total'], Decimal(120000))
+        self.assertEqual((result['net'], result['net_pct']), (Decimal(20000), Decimal('20.0')))
+
+        self.client.force_authenticate(self.owner)
+        rows = self.client.get('/api/deals/profit-split/active/').data
+        row = next(r for r in rows if r['id'] == arrangement.id)
+        self.assertEqual(Decimal(str(row['net'])), Decimal(20000))
+        self.assertEqual(Decimal(str(row['net_pct'])), Decimal('20.0'))
+
+    def test_a_payout_only_deal_has_no_percentage(self):
+        arrangement = self._deal(
+            house_stake_pct=Decimal(0), cap_amount=Decimal(0),
+            reset_cadence=ProfitSplitArrangement.ResetCadence.ONE_OFF, max_cumulative_value=None,
+            payout_split_method=ProfitSplitArrangement.PayoutSplitMethod.CUSTOM_RATIO, custom_ratio_pct=Decimal(10),
+        )
+        result = selectors.profit_split_results([arrangement.id])[arrangement.id]
+        self.assertEqual(result['net'], Decimal(0))
+        self.assertIsNone(result['net_pct'])

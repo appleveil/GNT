@@ -616,8 +616,12 @@ class ActiveProfitSplitArrangementsView(APIView):
     permission_classes = [IsOwnerOrAccountant]
 
     def get(self, request):
-        arrangements = ProfitSplitArrangement.objects.filter(is_active=True)
-        return Response(ProfitSplitArrangementSerializer(arrangements, many=True).data)
+        arrangements = list(ProfitSplitArrangement.objects.filter(is_active=True))
+        data = ProfitSplitArrangementSerializer(arrangements, many=True).data
+        # Each deal's result over its whole life (stake covered vs payout cuts taken),
+        # for the mobile Deals list's profit indicator — one grouped query for all deals.
+        results = selectors.profit_split_results([a.id for a in arrangements])
+        return Response([{**row, **results[row['id']]} for row in data])
 
 
 class ProfitSplitArrangementView(APIView):

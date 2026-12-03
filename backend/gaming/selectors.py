@@ -4,6 +4,7 @@ queries over Transaction" table. Nothing here is stored; every balance is
 computed at query time.
 """
 
+from datetime import datetime, time, timedelta
 from decimal import ROUND_DOWN, Decimal
 
 from django.db.models import Case, DecimalField, F, Q, Sum, Value, When, Window
@@ -558,6 +559,8 @@ def _profit_split_periods_elapsed(arrangement, game_day):
     """
     if arrangement.reset_cadence == ProfitSplitArrangement.ResetCadence.ONE_OFF or game_day is None:
         return 0, arrangement.created_at
+    # INDEFINITE refills per game-day exactly like PER_GAME (it just has no
+    # games limit to compare this count against).
     other_games_played = (
         Transaction.objects.filter(
             profit_split_arrangement=arrangement, type=Transaction.Type.PROFIT_SPLIT_STAKE, is_voided=False,
@@ -614,7 +617,8 @@ def profit_split_status(arrangement, game_day=None, now=None):
     stake_qs = Transaction.objects.filter(
         profit_split_arrangement=arrangement, type=Transaction.Type.PROFIT_SPLIT_STAKE, is_voided=False,
     )
-    is_per_game = arrangement.reset_cadence == ProfitSplitArrangement.ResetCadence.PER_GAME
+    is_indefinite = arrangement.reset_cadence == ProfitSplitArrangement.ResetCadence.INDEFINITE
+    is_per_game = is_indefinite or arrangement.reset_cadence == ProfitSplitArrangement.ResetCadence.PER_GAME
     if is_per_game and game_day is not None:
         covered_this_period = stake_qs.filter(game_day=game_day).aggregate(
             total=Coalesce(Sum('amount'), ZERO),
@@ -624,14 +628,29 @@ def profit_split_status(arrangement, game_day=None, now=None):
             total=Coalesce(Sum('amount'), ZERO),
         )['total']
     cumulative_covered = stake_qs.aggregate(total=Coalesce(Sum('amount'), ZERO))['total']
+    # What the house has taken back from this deal (its payout cuts, "SPA In").
+    cumulative_returned = _sum_amount(
+        Transaction.objects.filter(
+            profit_split_arrangement=arrangement, type=Transaction.Type.PROFIT_SPLIT_RETURN, is_voided=False,
+        )
+    )
+    # The house's result so far: positive = in profit, negative = at a loss.
+    net_result = cumulative_returned - cumulative_covered
+    # What the max total value is measured against. INDEFINITE: net exposure —
+    # stake covered minus payout cuts, never below zero — so returns free the
+    # limit up again. One-off / Per game: the gross amount ever covered.
+    if is_indefinite:
+        at_risk = max(cumulative_covered - cumulative_returned, Decimal('0'))
+    else:
+        at_risk = cumulative_covered
 
     # Priority order (per explicit instruction, 2026-10-02 — was end date →
     # number of games → total value): total value → end date → number of
     # games. The first one hit is reported as the reason.
     exhausted_reason = None
-    if arrangement.max_cumulative_value is not None and cumulative_covered >= arrangement.max_cumulative_value:
+    if arrangement.max_cumulative_value is not None and at_risk >= arrangement.max_cumulative_value:
         exhausted_reason = 'max cumulative value reached'
-    elif arrangement.ends_at and now >= arrangement.ends_at:
+    elif arrangement.ends_at and _past_last_covered_game_day(arrangement.ends_at, game_day, now):
         exhausted_reason = 'end date reached'
     elif arrangement.max_resets is not None and periods_elapsed >= arrangement.max_resets:
         exhausted_reason = 'max resets reached'
@@ -641,7 +660,7 @@ def profit_split_status(arrangement, game_day=None, now=None):
     else:
         available_this_period = max(arrangement.cap_amount - covered_this_period, Decimal('0'))
         if arrangement.max_cumulative_value is not None:
-            cumulative_remaining = max(arrangement.max_cumulative_value - cumulative_covered, Decimal('0'))
+            cumulative_remaining = max(arrangement.max_cumulative_value - at_risk, Decimal('0'))
             available_this_period = min(available_this_period, cumulative_remaining)
 
     return {
@@ -649,10 +668,73 @@ def profit_split_status(arrangement, game_day=None, now=None):
         'periods_elapsed': periods_elapsed,
         'covered_this_period': covered_this_period,
         'cumulative_covered': cumulative_covered,
+        'cumulative_returned': cumulative_returned,
+        'net_result': net_result,
+        'at_risk': at_risk,
         'is_exhausted': exhausted_reason is not None,
         'exhausted_reason': exhausted_reason,
         'available_stake_this_period': available_this_period,
     }
+
+
+# A game-day that starts after midnight is still "that night's" game. The end date is
+# the LAST game-day that gets stake cover: any game-day that STARTED before this local
+# hour on the morning after it still counts, but certainly not past it.
+END_DATE_GRACE_HOUR = 6
+
+
+def _past_last_covered_game_day(ends_at, game_day, now):
+    """
+    Whether stake cover has ended under the arrangement's end date. Only the
+    calendar date of `ends_at` in the club's timezone matters (what an
+    Owner's date pick means — existing deals, stored as midnight UTC, read back
+    as the same date in Lagos). Cover lasts until END_DATE_GRACE_HOUR the next
+    morning, judged by when the game-day STARTED — not by the current time —
+    so a late-starting night stays covered for every buy-in that night.
+    With no game-day in play, falls back to the current time.
+    """
+    end_date = timezone.localtime(ends_at).date()
+    cutoff = timezone.make_aware(
+        datetime.combine(end_date + timedelta(days=1), time(END_DATE_GRACE_HOUR, 0)),
+        timezone.get_current_timezone(),
+    )
+    reference = game_day.started_at if game_day is not None else now
+    return reference >= cutoff
+
+
+def profit_split_results(arrangement_ids):
+    """
+    The house's result per deal over the deal's WHOLE life — stake covered (SPA Out)
+    vs payout cuts taken (SPA In), voided entries excluded — for several deals in
+    one grouped query. Returns {arrangement_id: {'stake_total', 'return_total', 'net',
+    'net_pct'}}. `net` = returns − stake: positive = in profit, negative = at a loss.
+    `net_pct` = net as a percentage of stake covered, or None when no stake has been
+    covered (a payout-only deal, or one with no activity yet).
+    """
+    rows = (
+        Transaction.objects.filter(
+            profit_split_arrangement_id__in=arrangement_ids,
+            type__in=(Transaction.Type.PROFIT_SPLIT_STAKE, Transaction.Type.PROFIT_SPLIT_RETURN),
+            is_voided=False,
+        )
+        .values('profit_split_arrangement_id', 'type')
+        .annotate(total=Coalesce(Sum('amount'), ZERO))
+    )
+    stake = {}
+    returned = {}
+    for row in rows:
+        target = stake if row['type'] == Transaction.Type.PROFIT_SPLIT_STAKE else returned
+        target[row['profit_split_arrangement_id']] = row['total']
+    results = {}
+    for arrangement_id in arrangement_ids:
+        stake_total = stake.get(arrangement_id, Decimal('0'))
+        return_total = returned.get(arrangement_id, Decimal('0'))
+        net = return_total - stake_total
+        net_pct = (net / stake_total * Decimal('100')).quantize(Decimal('0.1')) if stake_total > 0 else None
+        results[arrangement_id] = {
+            'stake_total': stake_total, 'return_total': return_total, 'net': net, 'net_pct': net_pct,
+        }
+    return results
 
 
 def chips_room_remaining(player, game_day):
