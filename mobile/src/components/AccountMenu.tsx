@@ -5,7 +5,7 @@ import { colors, radii, spacing } from '../theme/tokens';
 
 /**
  * Standard account menu: a round initials button that opens a dropdown with the
- * signed-in name and role, then Settings and Log out. Tapping outside closes it.
+ * signed-in name and role, then Activity log, Settings and Log out. Tapping outside closes it.
  */
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -16,11 +16,13 @@ function initials(name: string) {
 export default function AccountMenu({
   name,
   roleLabel,
+  onActivityLog,
   onSettings,
   onLogout,
 }: {
   name: string;
   roleLabel: string;
+  onActivityLog: () => void;
   onSettings: () => void;
   onLogout: () => void;
 }) {
@@ -53,7 +55,10 @@ export default function AccountMenu({
               </Text>
               <Text style={styles.role}>{roleLabel}</Text>
             </View>
-            <Pressable style={styles.item} onPress={() => choose(onSettings)}>
+            <Pressable style={styles.item} onPress={() => choose(onActivityLog)}>
+              <Text style={styles.itemText}>Activity log</Text>
+            </Pressable>
+            <Pressable style={[styles.item, styles.itemBorder]} onPress={() => choose(onSettings)}>
               <Text style={styles.itemText}>Settings</Text>
             </Pressable>
             <Pressable style={[styles.item, styles.itemBorder]} onPress={() => choose(onLogout)}>

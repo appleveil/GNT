@@ -3,6 +3,7 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 export type HomeStackParamList = {
   Dashboard: undefined;
   Settings: undefined;
+  ActivityLog: undefined;
 };
 
 /**

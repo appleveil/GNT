@@ -51,7 +51,13 @@ export default function DashboardScreen() {
       onRefresh={refresh}
       headerRight={
         user ? (
-          <AccountMenu name={user.fullName} roleLabel="Owner" onSettings={() => nav.navigate('Settings')} onLogout={logout} />
+          <AccountMenu
+            name={user.fullName}
+            roleLabel="Owner"
+            onActivityLog={() => nav.navigate('ActivityLog')}
+            onSettings={() => nav.navigate('Settings')}
+            onLogout={logout}
+          />
         ) : undefined
       }
     >

@@ -257,6 +257,29 @@ async function onToggleDashboardGameDay() {
   }
 }
 
+// ── Deals list (Owner-only) ─────────────────────────────────────────────
+// Which result figure the mobile app's Deals list shows per player: the
+// present deal only (CURRENT, the default) or every deal they've ever had
+// (LIFETIME). Drives GET /deals/profit-split/active/ — see
+// gaming.views.ActiveProfitSplitArrangementsView and ClubSettings.deals_list_scope.
+const DEALS_LIST_SCOPES = [
+  { value: 'CURRENT', label: 'Present deal only' },
+  { value: 'LIFETIME', label: 'Lifetime of all deals' },
+]
+const dealsScopeSaving = ref(false)
+async function onSetDealsListScope(event) {
+  dealsScopeSaving.value = true
+  try {
+    const { data } = await api.patch('/club-settings/', { deals_list_scope: event.target.value })
+    clubSettings.current = data
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not update that setting.').message)
+    event.target.value = clubSettings.current.deals_list_scope // snap back to what's stored
+  } finally {
+    dealsScopeSaving.value = false
+  }
+}
+
 // ── Payout auto-approval (Owner-only) ───────────────────────────────────
 const thresholdInput = ref('')
 const thresholdSaving = ref(false)
@@ -571,6 +594,28 @@ const N = n => `₦${Number(n).toLocaleString()}`
             >
               <span class="switch-knob" />
             </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card section-card">
+        <div class="section-title">Deals list</div>
+        <p class="section-note">What the result figure on each player's row in the mobile app's Deals tab covers.</p>
+        <p v-if="!clubSettings.current" class="muted">Loading…</p>
+        <div v-else class="toggle-list">
+          <div class="toggle-row">
+            <div class="row-info">
+              <div class="row-name">Deals list shows</div>
+              <div class="row-sub">
+                "Present deal only" counts the player's current deal. "Lifetime" adds up every deal they've had, ended ones included.
+              </div>
+            </div>
+            <select
+              class="ff" :value="clubSettings.current.deals_list_scope" :disabled="dealsScopeSaving"
+              aria-label="Deals list shows" @change="onSetDealsListScope"
+            >
+              <option v-for="o in DEALS_LIST_SCOPES" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
           </div>
         </div>
       </div>

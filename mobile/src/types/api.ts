@@ -64,6 +64,60 @@ export type DealsLedgerRow = {
 
 export type Table = { id: number; name: string; game: number };
 
+/** A table with its editable limits (GET /tables/). Blank (null) limits mean "no override" / "no cap". */
+export type GameTable = Table & {
+  default_buy_in: string;
+  rake_percentage: string | null;
+  small_blind: string | null;
+  big_blind: string | null;
+  max_players: number | null;
+  max_chips_issuable: string | null;
+};
+
+export type Game = { id: number; name: string };
+
+/** GET /club-settings/ — the Owner can write every field (PATCH, partial). */
+export type ClubSettings = {
+  require_approval_open_game_day: boolean;
+  require_approval_close_game_day: boolean;
+  require_approval_issue_chips: boolean;
+  require_approval_return_chips: boolean;
+  require_approval_add_tip: boolean;
+  require_approval_add_rake: boolean;
+  payout_auto_approve_threshold: string;
+  owner_dashboard_game_day_enabled: boolean;
+  cashier_can_initiate_payout: boolean;
+  observe_min_player_time: boolean;
+  min_player_time_minutes: number;
+  track_away_from_table: boolean;
+  away_max_minutes: number;
+  auto_issue_buy_in_on_seating: boolean;
+  /** Which result the Deals list shows: the present deal only, or every deal the player has had. */
+  deals_list_scope: 'CURRENT' | 'LIFETIME';
+};
+
+export type ConversionRate = {
+  id: number;
+  currency: 'USD' | 'GBP' | 'EUR' | 'OTHER' | string;
+  rate_to_naira: string;
+  /** null = the standing rate; set = an override for that one game-day. */
+  game_day: number | null;
+  created_at: string;
+};
+
+export type StaffUser = { id: number; username: string; first_name: string; last_name: string; role: string; is_active: boolean };
+
+/** A row of GET /activity-log/ (paginated: { count, results }). */
+export type ActivityLogEntry = {
+  id: number;
+  actor: number | null;
+  actor_name: string;
+  action: string;
+  action_display: string;
+  summary: string;
+  created_at: string;
+};
+
 export type BankAccount = {
   id: number;
   bank_name: string;
