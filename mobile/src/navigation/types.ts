@@ -27,10 +27,21 @@ export type DealsStackParamList = DealFlowParamList & {
   DealsHome: undefined;
 };
 
+export type LedgersStackParamList = {
+  LedgersHome: undefined;
+  GameDays: undefined;
+  GameDayDetail: { gameDayId: number; number: number };
+  GameDayPlayer: { gameDayId: number; playerId: number; name: string; code: string };
+  OffTable: undefined;
+  DealsLedger: undefined;
+  DealsLedgerDay: { gameDayId: number; number: number };
+  MainAccount: undefined;
+};
+
 export type RootTabParamList = {
   HomeTab: NavigatorScreenParams<HomeStackParamList> | undefined;
   PayoutsTab: undefined;
   PlayersTab: NavigatorScreenParams<PlayersStackParamList> | undefined;
-  LedgersTab: undefined;
+  LedgersTab: NavigatorScreenParams<LedgersStackParamList> | undefined;
   DealsTab: NavigatorScreenParams<DealsStackParamList> | undefined;
 };

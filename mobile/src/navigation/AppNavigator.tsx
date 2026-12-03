@@ -4,11 +4,11 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../auth/AuthContext';
 import LoginScreen from '../screens/LoginScreen';
-import PlaceholderScreen from '../screens/PlaceholderScreen';
 import HomeStack from './HomeStack';
 import PayoutsScreen from '../screens/PayoutsScreen';
 import PlayersStack from './PlayersStack';
 import DealsStack from './DealsStack';
+import LedgersStack from './LedgersStack';
 import { PayoutBadgeProvider, usePayoutBadge } from '../state/PayoutBadge';
 import { DealsTabIcon, HomeTabIcon, LedgersTabIcon, PayoutsTabIcon, PlayersTabIcon } from '../components/icons';
 import { colors } from '../theme/tokens';
@@ -17,16 +17,6 @@ const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
 const tabBarStyle = { backgroundColor: colors.surface, borderTopColor: colors.border };
-
-// Each tab will own a native stack (drill-down screens) as its feature lands;
-// for now each is a single placeholder screen.
-function tabScreen(title: string) {
-  const Component = () => <PlaceholderScreen title={title} />;
-  Component.displayName = `${title}Screen`;
-  return Component;
-}
-
-const LedgersScreen = tabScreen('Ledgers');
 
 function Tabs() {
   const { count } = usePayoutBadge();
@@ -54,7 +44,7 @@ function Tabs() {
         }}
       />
       <Tab.Screen name="PlayersTab" component={PlayersStack} options={{ title: 'Players', tabBarIcon: ({ color }) => <PlayersTabIcon color={color} /> }} />
-      <Tab.Screen name="LedgersTab" component={LedgersScreen} options={{ title: 'Ledgers', tabBarIcon: ({ color }) => <LedgersTabIcon color={color} /> }} />
+      <Tab.Screen name="LedgersTab" component={LedgersStack} options={{ title: 'Ledgers', tabBarIcon: ({ color }) => <LedgersTabIcon color={color} /> }} />
       <Tab.Screen name="DealsTab" component={DealsStack} options={{ title: 'Deals', tabBarIcon: ({ color }) => <DealsTabIcon color={color} /> }} />
     </Tab.Navigator>
   );

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Badge from './Badge';
 import { TRANSACTION_TYPES, typeLabel } from '../constants/transactionTypes';
 import { colors, radii, spacing } from '../theme/tokens';
@@ -21,9 +21,9 @@ function netted(row: LedgerRow) {
   return row.type === 'PAYOUT' && !!row.requested_amount;
 }
 
-function balanceFor(row: LedgerRow): string {
+function balanceFor(row: LedgerRow, showBbf: boolean): string {
   // nettedPayoutBalance in the web app: a netted payout settles the account to 0 unless later voided.
-  if (netted(row)) return N(row.is_voided ? row.amount : 0);
+  if (showBbf && netted(row)) return N(row.is_voided ? row.amount : 0);
   return N(row.running_balance);
 }
 
@@ -43,6 +43,10 @@ export default function LedgerList({
   showDate,
   showDeal,
   activeDealId,
+  playerName,
+  onVoid,
+  typeLabelOverride,
+  showBbf = true,
 }: {
   rows: LedgerRow[];
   /** Show "Mon D · time" instead of just the time (for ledgers that span days). */
@@ -51,6 +55,14 @@ export default function LedgerList({
   showDeal?: boolean;
   /** The player's active deal: rows from any other deal read "· ended". undefined while it is still loading. */
   activeDealId?: number | null;
+  /** Show whose entry each row is (for ledgers that mix players). */
+  playerName?: (row: LedgerRow) => string;
+  /** Adds a "Void" action to rows that can still be voided (the Owner can void any entry that isn't already). */
+  onVoid?: (row: LedgerRow) => void;
+  /** Per-row replacement for the type label (e.g. "Deposit" on the Main Account ledger). */
+  typeLabelOverride?: (row: LedgerRow) => string | undefined;
+  /** Show the "Payout BBF" line under a netted payout (the Main Account ledger leaves it out). */
+  showBbf?: boolean;
 }) {
   if (!rows.length) return <Text style={styles.empty}>Nothing recorded yet.</Text>;
 
@@ -59,14 +71,15 @@ export default function LedgerList({
       {rows.map((row, i) => {
         const tone = TRANSACTION_TYPES[row.type]?.tone;
         const signed = Number(row.signed_amount);
-        const cleared = netted(row) ? Number(row.requested_amount) - Number(row.amount) : 0;
+        const cleared = showBbf && netted(row) ? Number(row.requested_amount) - Number(row.amount) : 0;
         const voided = row.is_voided && row.status !== 'REJECTED';
         return (
           <View key={row.id}>
             <View style={[styles.row, i > 0 && styles.rowBorder, voided && styles.voided]}>
               <View style={styles.top}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.type, voided && styles.strike]}>{typeLabel(row.type)}</Text>
+                  <Text style={[styles.type, voided && styles.strike]}>{typeLabelOverride?.(row) ?? typeLabel(row.type)}</Text>
+                  {playerName && playerName(row) ? <Text style={styles.player}>{playerName(row)}</Text> : null}
                   <Text style={styles.time}>
                     {showDate ? `${new Date(row.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ` : ''}
                     {formatTime(row.created_at)}
@@ -98,8 +111,13 @@ export default function LedgerList({
                     </Text>
                   )
                 ) : null}
-                <Text style={styles.balance}>Balance {voided ? '—' : balanceFor(row)}</Text>
+                <Text style={styles.balance}>Balance {voided ? '—' : balanceFor(row, showBbf)}</Text>
               </View>
+              {onVoid && !row.is_voided ? (
+                <Pressable onPress={() => onVoid(row)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Void this entry" style={styles.voidBtn}>
+                  <Text style={styles.voidText}>Void entry</Text>
+                </Pressable>
+              ) : null}
             </View>
             {cleared > 0 ? (
               <View style={styles.bbf}>
@@ -124,6 +142,9 @@ const styles = StyleSheet.create({
   strike: { textDecorationLine: 'line-through' },
   top: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   type: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
+  player: { fontSize: 12.5, fontWeight: '600', color: colors.accentText, marginTop: 2 },
+  voidBtn: { alignSelf: 'flex-start', marginTop: spacing.sm },
+  voidText: { fontSize: 12, fontWeight: '700', color: colors.dangerText },
   time: { fontSize: 11.5, color: colors.textSecondary, marginTop: 2 },
   amount: { fontSize: 14.5, fontWeight: '700', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   bottom: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },

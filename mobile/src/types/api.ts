@@ -10,6 +10,19 @@ export type DashboardTotals = {
   deals_roi_this_month?: string;
 };
 
+/** A closed game-day's frozen totals (GameDaySummary); null on the GameDay while it is open. */
+export type GameDaySummary = {
+  num_players: number;
+  chips_out_total: string;
+  chips_in_total: string;
+  rake_total: string;
+  tips_total: string;
+  /** chips out − chips in − rake − tips: positive = deficit (chips still out), negative = excess returned. */
+  chips_variance: string;
+  total_payments: string;
+  game_balance: string;
+};
+
 export type GameDay = {
   id: number;
   number: number;
@@ -17,6 +30,36 @@ export type GameDay = {
   started_at: string;
   ended_at: string | null;
   table: number | null;
+  summary?: GameDaySummary | null;
+};
+
+/** A player seated at a game-day (GET /game-days/{id}/players/). */
+export type SeatedPlayer = { id: number; display_name: string; account_code: string };
+
+/** A row of GET /deals/ledger/: one game-day that had Stake and Profit Split activity. */
+export type DealsLedgerDay = {
+  game_day_id: number;
+  number: number;
+  date: string;
+  stake_total: string;
+  roi_total: string;
+  /** stake − roi: negative = the house came out ahead that night. */
+  net: string;
+};
+
+/** A row of GET /deals/ledger/{game_day}/: one player's deal for that night. */
+export type DealsLedgerRow = {
+  player_id: number;
+  player_name: string;
+  chips: string;
+  arrangement_id: number;
+  house_stake_pct: string;
+  payout_split_method: 'STAKE_RATIO' | 'CUSTOM_RATIO' | 'FIXED';
+  custom_ratio_pct: string | null;
+  fixed_amount: string | null;
+  spa: string;
+  cash_out: string;
+  roi: string;
 };
 
 export type Table = { id: number; name: string; game: number };
