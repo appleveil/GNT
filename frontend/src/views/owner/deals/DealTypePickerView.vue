@@ -144,7 +144,7 @@ const N = n => `₦${Number(n).toLocaleString()}`
       <p v-if="historyLoading" class="muted">Loading…</p>
       <p v-else-if="!history.length" class="muted">Nothing recorded for {{ player.display_name }} yet.</p>
       <div v-else class="card history-card">
-        <LedgerTable :rows="history" date-format="datetime" voidable :can-void-fn="canVoid" @void="voidTarget = $event" />
+        <LedgerTable :rows="history" date-format="datetime" show-deal :active-deal-id="activeArrangement?.arrangement?.id ?? null" voidable :can-void-fn="canVoid" @void="voidTarget = $event" />
       </div>
     </template>
 

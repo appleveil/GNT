@@ -22,6 +22,8 @@ import type { Player, ProfitSplitStatus } from '../types/api';
  *    sends CUSTOM_RATIO with 0% (a harmless no-op, never omitted fields).
  *  - A deal with no end condition runs until it is ended ("Indefinite").
  *  - Ending an arrangement is confirm-only: the backend takes no reason.
+ *  - Only one deal can be active per player: while one is, the form is hidden and the Owner
+ *    must end it first (the server refuses a second one too).
  * Resets: One-off (the cap is a lifetime total), Per game (the cap refills each game;
  * optional end conditions, checked in the order the server checks them — whichever is
  * reached first ends stake cover: max total value, last covered game-day, number of
@@ -78,7 +80,8 @@ export default function DealProfitSplitScreen({ route, navigation }: NativeStack
 
   const p = player.data;
   const current = status.data;
-  const formVisible = showForm ?? (!status.loading && !current);
+  // The form only shows when the player has no active deal (the server refuses a second one).
+  const formVisible = !current && (showForm ?? !status.loading);
 
   const stakeRatioAllowed = stakeOn && Number(housePct) > 0;
   const housePctErr = stakeOn ? pctError(housePct) : null;
@@ -168,16 +171,14 @@ export default function DealProfitSplitScreen({ route, navigation }: NativeStack
 
           {current ? <ProfitSplitSummary status={current} onEnd={ending ? undefined : confirmEnd} /> : null}
 
-          {current && !formVisible ? (
-            <View style={{ marginBottom: spacing.lg }}>
-              <LinkButton title="Set up a new arrangement →" onPress={() => setShowForm(true)} />
-            </View>
+          {current ? (
+            <Text style={styles.replace}>
+              {p.display_name} already has an active deal. End it to set up a new one — only one can be active at a time.
+            </Text>
           ) : null}
 
           {formVisible ? (
             <>
-              {current ? <Text style={styles.replace}>Setting up a new arrangement replaces the active one above.</Text> : null}
-
               <Card>
                 <ToggleRow label="Stake — house covers part of buy-in" value={stakeOn} onChange={toggleStake} />
                 {stakeOn ? (

@@ -44,7 +44,12 @@ export type Player = {
 };
 
 /** A row of GET /game-days/{id}/players/{pid}/ledger/ — a Transaction plus its signed amount and running balance. */
-export type LedgerRow = Transaction & { signed_amount: string; running_balance: string };
+export type LedgerRow = Transaction & {
+  signed_amount: string;
+  running_balance: string;
+  /** The Stake and Profit Split deal this row belongs to (SPA Out / SPA In rows), else null. */
+  profit_split_arrangement?: number | null;
+};
 
 export type TransactionStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'POSTED' | 'REJECTED' | 'TRANSFER_FAILED' | string;
 

@@ -38,7 +38,20 @@ function StatusBadge({ row }: { row: LedgerRow }) {
   return null;
 }
 
-export default function LedgerList({ rows, showDate }: { rows: LedgerRow[]; /** Show "Mon D · time" instead of just the time (for ledgers that span days). */ showDate?: boolean }) {
+export default function LedgerList({
+  rows,
+  showDate,
+  showDeal,
+  activeDealId,
+}: {
+  rows: LedgerRow[];
+  /** Show "Mon D · time" instead of just the time (for ledgers that span days). */
+  showDate?: boolean;
+  /** Label rows that belong to a Stake and Profit Split deal with "Deal #id". */
+  showDeal?: boolean;
+  /** The player's active deal: rows from any other deal read "· ended". undefined while it is still loading. */
+  activeDealId?: number | null;
+}) {
   if (!rows.length) return <Text style={styles.empty}>Nothing recorded yet.</Text>;
 
   return (
@@ -74,6 +87,17 @@ export default function LedgerList({ rows, showDate }: { rows: LedgerRow[]; /** 
               <View style={styles.bottom}>
                 <StatusBadge row={row} />
                 {voided ? <Badge label="VOIDED" tone="neutral" /> : null}
+                {showDeal && row.profit_split_arrangement ? (
+                  row.profit_split_arrangement === activeDealId ? (
+                    // The player's current deal: a green badge, so it stands out from ended deals.
+                    <Badge label={`Deal #${row.profit_split_arrangement} · ACTIVE`} tone="success" />
+                  ) : (
+                    <Text style={styles.deal}>
+                      Deal #{row.profit_split_arrangement}
+                      {activeDealId !== undefined ? ' · ended' : ''}
+                    </Text>
+                  )
+                ) : null}
                 <Text style={styles.balance}>Balance {voided ? '—' : balanceFor(row)}</Text>
               </View>
             </View>
@@ -103,6 +127,7 @@ const styles = StyleSheet.create({
   time: { fontSize: 11.5, color: colors.textSecondary, marginTop: 2 },
   amount: { fontSize: 14.5, fontWeight: '700', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   bottom: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },
+  deal: { fontSize: 11.5, fontWeight: '600', color: colors.textSecondary },
   balance: { marginLeft: 'auto', fontSize: 12, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
   bbf: {
     flexDirection: 'row',

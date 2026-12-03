@@ -173,10 +173,13 @@ const N = n => `₦${Number(n).toLocaleString()}`
 
       <ProfitSplitSummary v-if="status" :status="status" show-end-button class="status-card-wrap" @end="confirmEnd = true" />
 
-      <button v-if="status && !showForm" class="link-btn" type="button" @click="showForm = true">Set up a new arrangement &rarr;</button>
+      <!-- Only one deal can be active per player (the server refuses a second one): the form
+           only shows once the current one has been ended. -->
+      <p v-if="status" class="replace-note">
+        {{ player.display_name }} already has an active deal. End it to set up a new one &mdash; only one can be active at a time.
+      </p>
 
-      <form v-if="showForm" class="deal-form" novalidate @submit.prevent="onSubmit">
-        <p v-if="status" class="replace-note">Setting up a new arrangement replaces the active one above.</p>
+      <form v-if="showForm && !status" class="deal-form" novalidate @submit.prevent="onSubmit">
 
         <div class="section">
           <label class="toggle-row">

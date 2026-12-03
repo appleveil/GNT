@@ -83,7 +83,12 @@ export default function DealPickerScreen({ route, navigation }: NativeStackScree
             ) : !rows.length ? (
               <Text style={styles.muted}>Nothing recorded for {p.display_name} yet.</Text>
             ) : (
-              <LedgerList rows={rows} showDate />
+              <LedgerList
+                rows={rows}
+                showDate
+                showDeal
+                activeDealId={arrangement.loading ? undefined : (arrangement.data?.arrangement.id ?? null)}
+              />
             )}
           </Card>
         </>

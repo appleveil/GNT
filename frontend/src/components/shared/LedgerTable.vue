@@ -58,6 +58,12 @@ const props = defineProps({
   // Every player-scoped ledger (ActiveGameDayView, GameDaysListView,
   // PlayerLedgerView, DealTypePickerView's history) keeps the default.
   showBbfRows: { type: Boolean, default: true },
+  // Adds a "Deal" column naming the Stake and Profit Split deal a row belongs to
+  // (SPA Out / SPA In rows carry profit_split_arrangement) — for a player's deal history,
+  // where several deals (ended and active) can be listed together.
+  showDeal: { type: Boolean, default: false },
+  // The player's active deal id, so its rows stand out (green badge) from ended deals' rows.
+  activeDealId: { type: Number, default: null },
 })
 defineEmits(['void'])
 
@@ -148,6 +154,7 @@ const expandedRows = computed(() => {
           <th class="col-lane" aria-hidden="true" />
           <th>{{ dateFormat === 'datetime' ? 'Date' : 'Time' }}</th>
           <th>{{ typeLabel }}</th>
+          <th v-if="showDeal">Deal</th>
           <th v-if="showPlayer">Player</th>
           <th class="num">Amount</th>
           <th class="num">Balance</th>
@@ -157,12 +164,18 @@ const expandedRows = computed(() => {
       </thead>
       <tbody>
         <tr v-if="!rows.length">
-          <td class="empty" :colspan="3 + (showPlayer ? 1 : 0) + 2 + (showStatus ? 1 : 0) + (voidable ? 1 : 0)">Nothing recorded yet.</td>
+          <td class="empty" :colspan="3 + (showDeal ? 1 : 0) + (showPlayer ? 1 : 0) + 2 + (showStatus ? 1 : 0) + (voidable ? 1 : 0)">Nothing recorded yet.</td>
         </tr>
         <tr v-for="row in expandedRows" :key="row._key" :class="{ 'row--voided': row.is_voided && !row._bbf, 'row--bbf': row._bbf }">
           <td class="col-lane"><span :class="`lane-${TRANSACTION_TYPES[row.type]?.lane || 'other'}`" /></td>
           <td class="mono">{{ dateFormat === 'datetime' ? formatDateTime(row.created_at) : formatTime(row.created_at) }}</td>
           <td>{{ row._bbf ? `Payout BBF (-${N(row._cleared)})` : (row.type_label || TRANSACTION_TYPES[row.type]?.label || row.type) }}</td>
+          <td v-if="showDeal" class="mono">
+            <template v-if="!row._bbf && row.profit_split_arrangement">
+              <span v-if="row.profit_split_arrangement === activeDealId" class="badge badge--approved">#{{ row.profit_split_arrangement }} &middot; ACTIVE</span>
+              <span v-else class="deal-ended">#{{ row.profit_split_arrangement }}<template v-if="activeDealId !== null"> &middot; ended</template></span>
+            </template>
+          </td>
           <td v-if="showPlayer">
             <RouterLink v-if="playerTo?.(row)" :to="playerTo(row)" class="player-link" @click.stop>{{ row.player_name }}</RouterLink>
             <span v-else>{{ row.player_name }}</span>
@@ -269,6 +282,7 @@ const expandedRows = computed(() => {
 .player-link { color: var(--text-primary); text-decoration: none; font-weight: 600; }
 .player-link:hover { color: var(--accent-text); text-decoration: underline; }
 
+.deal-ended { color: var(--text-tertiary); }
 .voided-label { font-weight: 700; letter-spacing: 0.04em; color: var(--status-voided-text); font-family: var(--font-sans); }
 
 .void-trigger {
