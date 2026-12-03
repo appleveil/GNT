@@ -1,7 +1,9 @@
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -69,6 +71,14 @@ class GameDayViewSet(viewsets.ReadOnlyModelViewSet):
             qs = qs.filter(status=gd_status)
         return qs
 
+    def get_object(self):
+        # A game-day can now be deleted outright (discard_empty_game_day),
+        # so another device may still be showing one that's gone.
+        try:
+            return super().get_object()
+        except Http404:
+            raise NotFound('This game-day no longer exists — it may have been discarded on another device. Refresh to continue.')
+
     @action(detail=False, methods=['get'])
     def current(self, request):
         """The currently open game-day, or null — added 2026-09-14 so the frontend
@@ -127,7 +137,17 @@ class GameDayViewSet(viewsets.ReadOnlyModelViewSet):
         data['active_players_count'] = selectors.active_game_day_players_count(game_day)
         data['close_blocked_reason'] = services.close_blocked_reason(game_day)
         data['chip_discrepancy'] = services.game_day_chip_discrepancy(game_day)
+        data['can_discard'] = selectors.game_day_is_discardable(game_day)
         return Response(GameDaySummaryPreviewSerializer(data).data)
+
+    @action(detail=True, methods=['post'])
+    def discard(self, request, pk=None):
+        """Deletes an open game-day with nothing to reconcile, no sign-off
+        needed — see gaming.services.discard_empty_game_day."""
+        game_day = self.get_object()
+        number = game_day.number
+        services.discard_empty_game_day(game_day, operator=request.user)
+        return Response({'discarded': True, 'number': number})
 
     @action(detail=True, methods=['post'])
     def close(self, request, pk=None):

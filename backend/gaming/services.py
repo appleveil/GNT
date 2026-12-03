@@ -290,6 +290,51 @@ def close_game_day(
     return game_day
 
 
+def discard_empty_game_day(game_day, operator):
+    """
+    Deletes an OPEN game-day that has nothing worth keeping (see
+    selectors.game_day_is_discardable) instead of closing it: no sign-off,
+    no reconciliation, no GameDaySummary, nothing left in any ledger, and
+    its number is free for the next game-day. Any staff role may do this.
+
+    Its own entries (one player's chips out and back, with their automatic
+    SPA/Player-balance pairs) are deleted with it, including the dateless
+    PLAYER_BALANCE_OUT half of any carried credit a buy-in drew on, so that
+    credit is the player's again. Seat rows and that night's exchange rates
+    go with the game-day (CASCADE). Activity log entries stay, with their
+    game-day/transaction links cleared, plus one new DISCARD_GAME_DAY entry.
+
+    The game-day row is locked first, and emptiness re-checked under that
+    lock: a seat or entry recorded on another device in the meantime either
+    shows up here (refused) or waits on the lock and then fails, since its
+    game-day is gone.
+    """
+    with db_transaction.atomic():
+        try:
+            game_day = GameDay.objects.select_for_update().get(pk=game_day.pk)
+        except GameDay.DoesNotExist:
+            raise InvalidStateError('This game-day no longer exists — it may already have been discarded.')
+        if game_day.status != GameDay.Status.OPEN:
+            raise InvalidStateError(f'Game-Day #{game_day.number} is already closed.')
+        if not selectors.game_day_is_discardable(game_day):
+            raise InvalidStateError(
+                f'Game-Day #{game_day.number} has activity to reconcile — close it normally instead.'
+            )
+        number = game_day.number
+        txns = list(Transaction.objects.filter(game_day=game_day))
+        balance_out_ids = [
+            t.linked_transaction_id for t in txns
+            if t.type == Transaction.Type.PLAYER_BALANCE_IN and t.linked_transaction_id
+        ]
+        deleted, _ = Transaction.objects.filter(pk__in=[t.pk for t in txns] + balance_out_ids).delete()
+        game_day.delete()
+        log_activity(
+            operator, ActivityLog.Action.DISCARD_GAME_DAY,
+            f'Discarded Game-Day #{number} — nothing to reconcile',
+            details={'number': number, 'entries_removed': deleted},
+        )
+
+
 def set_conversion_rate(
     currency, rate_to_naira, operator, game_day=None, floor_manager_id=None, floor_manager_pin=None,
     owner_id=None, owner_pin=None,

@@ -746,6 +746,7 @@ class ActivityLog(models.Model):
         MOVE_SEAT = 'MOVE_SEAT', 'Moved a seat'
         OPEN_GAME_DAY = 'OPEN_GAME_DAY', 'Opened a game-day'
         CLOSE_GAME_DAY = 'CLOSE_GAME_DAY', 'Closed a game-day'
+        DISCARD_GAME_DAY = 'DISCARD_GAME_DAY', 'Discarded an empty game-day'
         PAYOUT_REQUESTED = 'PAYOUT_REQUESTED', 'Requested a payout'
         PAYOUT_APPROVED = 'PAYOUT_APPROVED', 'Approved a payout'
         PAYOUT_REJECTED = 'PAYOUT_REJECTED', 'Rejected a payout'

@@ -4416,3 +4416,165 @@ class ActivityLogTests(APITestCase):
     def test_api_requires_authentication(self):
         response = self.client.get('/api/activity-log/')
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+class DiscardEmptyGameDayTests(APITestCase):
+    """
+    An open game-day with nothing to reconcile can be discarded instead of
+    closed (added 2026-10-03) — see gaming.selectors.game_day_is_discardable
+    and gaming.services.discard_empty_game_day.
+    """
+
+    def setUp(self):
+        self.owner = StaffUser.objects.create_user(username='dg_owner', password='x', role=StaffUser.Role.OWNER)
+        self.cashier = StaffUser.objects.create_user(username='dg_cashier', password='x', role=StaffUser.Role.CASHIER)
+        self.accountant = StaffUser.objects.create_user(
+            username='dg_acct', password='x', role=StaffUser.Role.ACCOUNTANT,
+        )
+        self.fm = FloorManager(name='DG Floor Boss', created_by=self.owner)
+        self.fm.set_pin('5555')
+        self.fm.save()
+        self.player = Player.objects.create(account_code='WWI DG1', display_name='Discard Player')
+        self.other = Player.objects.create(account_code='WWI DG2', display_name='Discard Other')
+        self.game_day = services.open_game_day(700, timezone.now(), self.owner)
+
+    def _record(self, type, amount, player=None):
+        return services.record_transaction(
+            type=type, amount=Decimal(amount), recorded_by=self.cashier, game_day=self.game_day,
+            player=player or self.player, floor_manager_id=self.fm.pk, floor_manager_pin='5555',
+        )
+
+    def _discard(self, user=None):
+        self.client.force_authenticate(user or self.cashier)
+        return self.client.post(f'/api/game-days/{self.game_day.id}/discard/')
+
+    def _assert_refused(self):
+        response = self._discard()
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('close it normally', response.data['detail'])
+        self.assertTrue(GameDay.objects.filter(pk=self.game_day.pk).exists())
+
+    # --- discardable ---
+
+    def test_no_activity_is_discarded_without_a_pin(self):
+        response = self._discard()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data, {'discarded': True, 'number': 700})
+        self.assertFalse(GameDay.objects.filter(pk=self.game_day.pk).exists())
+
+    def test_seated_players_with_no_chips_is_discardable(self):
+        services.seat_player(self.game_day, self.cashier, player=self.player)
+        services.seat_player(self.game_day, self.cashier, player=self.other)
+        response = self._discard()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(GameDayPlayer.objects.filter(game_day_id=self.game_day.pk).exists())
+        self.assertTrue(Player.objects.filter(pk=self.player.pk).exists())  # the player stays registered
+
+    def test_one_player_returning_exactly_what_was_issued_is_discardable(self):
+        self._record(Transaction.Type.CHIPS_OUT, 300000)
+        self._record(Transaction.Type.CHIPS_OUT, 200000)
+        self._record(Transaction.Type.CHIPS_IN, 500000)
+        response = self._discard()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(Transaction.objects.filter(player=self.player).exists())
+
+    def test_profit_split_rows_do_not_count_as_activity(self):
+        arrangement = services.create_profit_split_arrangement(
+            self.player, self.owner, house_stake_pct=Decimal(40), cap_amount=Decimal(100000),
+            payout_basis=ProfitSplitArrangement.PayoutBasis.BEFORE_BUYIN,
+        )
+        self._record(Transaction.Type.CHIPS_OUT, 500000)
+        self._record(Transaction.Type.CHIPS_IN, 500000)
+        self.assertTrue(Transaction.objects.filter(type=Transaction.Type.PROFIT_SPLIT_STAKE).exists())
+        self.assertTrue(Transaction.objects.filter(type=Transaction.Type.PROFIT_SPLIT_RETURN).exists())
+        response = self._discard()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(Transaction.objects.filter(profit_split_arrangement=arrangement).exists())
+        self.assertTrue(ProfitSplitArrangement.objects.filter(pk=arrangement.pk, is_active=True).exists())
+
+    def test_carried_credit_drawn_by_the_buy_in_is_given_back(self):
+        old_gd = services.open_game_day(699, timezone.now() - timedelta(days=3), self.owner)
+        services.seat_player(old_gd, self.owner, player=self.player)
+        Transaction.objects.create(
+            game_day=old_gd, player=self.player, type=Transaction.Type.CHIPS_IN, amount=Decimal(600000),
+            channel=Transaction.Channel.CASHIER, recorded_by=self.cashier,
+        )
+        old_gd.status = GameDay.Status.CLOSED
+        old_gd.save(update_fields=['status'])
+        self._record(Transaction.Type.CHIPS_OUT, 200000)
+        self._record(Transaction.Type.CHIPS_IN, 200000)
+        self.assertTrue(Transaction.objects.filter(type=Transaction.Type.PLAYER_BALANCE_OUT, player=self.player).exists())
+        response = self._discard()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(Transaction.objects.filter(
+            type__in=(Transaction.Type.PLAYER_BALANCE_IN, Transaction.Type.PLAYER_BALANCE_OUT),
+        ).exists())
+        self.assertEqual(selectors.player_balance(self.player), Decimal(600000))
+
+    def test_any_role_can_discard(self):
+        response = self._discard(user=self.accountant)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_number_is_free_again_after_discarding(self):
+        self._discard()
+        services.open_game_day(700, timezone.now(), self.owner)
+        self.assertEqual(GameDay.objects.filter(number=700).count(), 1)
+
+    def test_activity_log_keeps_the_trail(self):
+        self._discard()
+        self.assertTrue(ActivityLog.objects.filter(
+            action=ActivityLog.Action.DISCARD_GAME_DAY, actor=self.cashier, summary__contains='#700',
+        ).exists())
+        opened = ActivityLog.objects.get(action=ActivityLog.Action.OPEN_GAME_DAY, summary__contains='#700')
+        self.assertIsNone(opened.game_day_id)
+
+    # --- not discardable ---
+
+    def test_partial_return_is_refused(self):
+        self._record(Transaction.Type.CHIPS_OUT, 500000)
+        self._record(Transaction.Type.CHIPS_IN, 300000)
+        self._assert_refused()
+
+    def test_chips_issued_but_never_returned_is_refused(self):
+        self._record(Transaction.Type.CHIPS_OUT, 500000)
+        self._assert_refused()
+
+    def test_any_payment_is_refused(self):
+        self._record(Transaction.Type.CHIPS_OUT, 500000)
+        self._record(Transaction.Type.CHIPS_IN, 500000)
+        self._record(Transaction.Type.PAYMENT_CASH, 100000)
+        self._assert_refused()
+
+    def test_two_players_issued_chips_is_refused(self):
+        self._record(Transaction.Type.CHIPS_OUT, 500000)
+        self._record(Transaction.Type.CHIPS_OUT, 100000, player=self.other)
+        self._record(Transaction.Type.CHIPS_IN, 500000)
+        self._record(Transaction.Type.CHIPS_IN, 100000, player=self.other)
+        self._assert_refused()
+
+    def test_a_voided_entry_is_refused(self):
+        txn = self._record(Transaction.Type.CHIPS_OUT, 500000)
+        services.void_transaction(txn, self.cashier, 'wrong amount')
+        self._assert_refused()
+
+    def test_closed_game_day_cannot_be_discarded(self):
+        self.game_day.status = GameDay.Status.CLOSED
+        self.game_day.save(update_fields=['status'])
+        response = self._discard()
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(GameDay.objects.filter(pk=self.game_day.pk).exists())
+
+    def test_discarding_a_game_day_that_is_already_gone_says_so(self):
+        self._discard()
+        response = self._discard()
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertIn('no longer exists', response.data['detail'])
+
+    # --- close preview ---
+
+    def test_close_preview_reports_whether_it_can_be_discarded(self):
+        self.client.force_authenticate(self.cashier)
+        url = f'/api/game-days/{self.game_day.id}/close-preview/'
+        self.assertTrue(self.client.get(url).data['can_discard'])
+        self._record(Transaction.Type.CHIPS_OUT, 500000)
+        self.assertFalse(self.client.get(url).data['can_discard'])

@@ -386,6 +386,47 @@ def _sum_amount(qs):
     return qs.aggregate(total=Coalesce(Sum('amount'), ZERO))['total']
 
 
+# What a discardable game-day may contain besides nothing at all: one
+# player's chips going out and coming back, plus the rows record_transaction
+# pairs with those automatically (a Profit Split's SPA Out/In, and the
+# "Player balance" credit drawn against a buy-in). Anything else — any
+# payment, rake, tip, deal, payout — is real activity.
+DISCARDABLE_TRANSACTION_TYPES = {
+    Transaction.Type.CHIPS_OUT,
+    Transaction.Type.CHIPS_IN,
+    Transaction.Type.PROFIT_SPLIT_STAKE,
+    Transaction.Type.PROFIT_SPLIT_RETURN,
+    Transaction.Type.PLAYER_BALANCE_IN,
+}
+
+
+def game_day_is_discardable(game_day):
+    """
+    Whether an OPEN game-day has nothing worth keeping, so it can be
+    discarded instead of closed (services.discard_empty_game_day). True
+    when either no entries exist at all (seated players don't count), or
+    exactly one player was issued chips and returned exactly that amount,
+    with nothing else recorded besides those chips' automatic pairs (SPA
+    Out/In, Player balance — SPA doesn't count as a payment). Any voided
+    entry makes it non-discardable: a void is part of the audit trail.
+    """
+    if game_day.status != GameDay.Status.OPEN:
+        return False
+    txns = Transaction.objects.filter(game_day=game_day)
+    if not txns.exists():
+        return True
+    if txns.filter(is_voided=True).exists():
+        return False
+    if txns.exclude(type__in=DISCARDABLE_TRANSACTION_TYPES).exists():
+        return False
+    chip_rows = txns.filter(type__in=(Transaction.Type.CHIPS_OUT, Transaction.Type.CHIPS_IN))
+    if chip_rows.values('player_id').distinct().count() != 1:
+        return False
+    issued = _sum_amount(chip_rows.filter(type=Transaction.Type.CHIPS_OUT))
+    returned = _sum_amount(chip_rows.filter(type=Transaction.Type.CHIPS_IN))
+    return issued > 0 and issued == returned
+
+
 def game_day_chips_totals(game_day):
     """
     Live chips out/in/rake/tip totals for one game-day (not the frozen

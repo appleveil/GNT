@@ -137,6 +137,9 @@ class GameDaySummaryPreviewSerializer(serializers.Serializer):
 
     num_players = serializers.IntegerField()
     num_players_seated = serializers.IntegerField()
+    # True when the game-day can be discarded instead of closed — see
+    # gaming.selectors.game_day_is_discardable.
+    can_discard = serializers.BooleanField()
     chips_out_total = serializers.DecimalField(max_digits=14, decimal_places=0)
     chips_in_total = serializers.DecimalField(max_digits=14, decimal_places=0)
     rake_total = serializers.DecimalField(max_digits=14, decimal_places=0)
