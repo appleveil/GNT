@@ -1,82 +1,230 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import Badge from '../components/Badge';
-import Page from '../components/Page';
-import { Card, TextField } from '../components/ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChevronRightIcon, PlusIcon, SearchIcon } from '../components/icons';
+import Sheet from '../components/Sheet';
+import { Banner, Screen, TextField } from '../components/ui';
 import { useApi } from '../hooks/useApi';
 import type { DealsStackParamList } from '../navigation/types';
-import { colors, spacing } from '../theme/tokens';
+import { colors, fonts, radii, spacing } from '../theme/tokens';
 import { N } from '../utils/format';
 import type { Player } from '../types/api';
 
 /**
- * Deals home: pick a player to open their deal page (Fixed / Transfer / Stake &
- * Profit Split, plus that player's deal history). Balance reads green with "+"
- * for credit, red with "−" for debt. "Profit split active" tags players with a
- * live arrangement. Mirrors the web, where deals are reached per player.
+ * Deals home, styled to design/Main.dc.html: a fixed header and search box over a
+ * scrolling list where every player is its own white card (38px initials avatar,
+ * name, "Profit split active" line, mono balance, chevron). Tapping a card opens
+ * that player's deal picker. Balance: credit green with "+", debt red with "−",
+ * zero grey "₦0".
  */
+
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
 export default function DealsScreen() {
   const nav = useNavigation<NativeStackNavigationProp<DealsStackParamList>>();
+  const insets = useSafeAreaInsets();
   const players = useApi<Player[]>('/players/');
   const deals = useApi<{ player: number }[]>('/deals/profit-split/active/');
   const [search, setSearch] = useState('');
 
+  const [adding, setAdding] = useState(false);
+  const [pickSearch, setPickSearch] = useState('');
+
   const dealIds = useMemo(() => new Set((deals.data ?? []).map((d) => d.player)), [deals.data]);
+  // The page lists only players with an active deal; "+" reaches everyone else.
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const all = players.data ?? [];
-    if (!q) return all;
-    return all.filter((p) => p.display_name.toLowerCase().includes(q) || p.account_code.toLowerCase().includes(q));
-  }, [players.data, search]);
+    const active = (players.data ?? []).filter((p) => dealIds.has(p.id));
+    if (!q) return active;
+    return active.filter((p) => p.display_name.toLowerCase().includes(q) || p.account_code.toLowerCase().includes(q));
+  }, [players.data, dealIds, search]);
+
+  const candidates = useMemo(() => {
+    const q = pickSearch.trim().toLowerCase();
+    return (players.data ?? []).filter((p) => !q || p.display_name.toLowerCase().includes(q) || p.account_code.toLowerCase().includes(q));
+  }, [players.data, pickSearch]);
+
+  function choosePlayer(id: number) {
+    setAdding(false);
+    setPickSearch('');
+    nav.navigate('DealPicker', { playerId: id });
+  }
+
+  const balanceText = (b: number) => (b > 0 ? `+${N(b)}` : N(b));
+  const balanceColor = (b: number) => (b > 0 ? colors.successText : b < 0 ? colors.dangerText : colors.textTertiary);
 
   return (
-    <Page
-      title="Deals"
-      subtitle="Choose a player to set up or review a deal."
-      loading={players.loading && !players.data}
-      error={players.error}
-      refreshing={players.refreshing}
-      onRefresh={() => {
-        players.refresh();
-        deals.reload();
-      }}
-    >
-      <View style={{ marginBottom: spacing.lg }}>
-        <TextField value={search} onChangeText={setSearch} placeholder="Search players…" autoCapitalize="none" />
+    <Screen>
+      <View style={{ height: insets.top }} />
+      <View style={styles.header}>
+        <Text style={styles.title}>Deals</Text>
+        <Text style={styles.subtitle}>Active deals</Text>
       </View>
 
-      <Card>
-        {!filtered.length ? <Text style={styles.muted}>No players match.</Text> : null}
-        {filtered.map((p, i) => {
+      <View style={styles.searchWrap}>
+        <View style={[styles.search, styles.shadow]}>
+          <SearchIcon color={colors.textTertiary} />
+          <TextInput
+            style={styles.searchInput}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search players…"
+            placeholderTextColor={colors.textTertiary}
+            accessibilityLabel="Search players"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+        </View>
+        <Pressable
+          onPress={() => setAdding(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Add a deal"
+          style={({ pressed }) => [styles.add, styles.shadow, pressed && { opacity: 0.8 }]}
+        >
+          <PlusIcon color={colors.surface} />
+        </Pressable>
+      </View>
+
+      {(players.loading && !players.data) || (deals.loading && !deals.data) ? (
+        <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.xl }} />
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={(p) => String(p.id)}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.list}
+          ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
+          refreshControl={
+            <RefreshControl
+              refreshing={players.refreshing}
+              onRefresh={() => {
+                players.refresh();
+                deals.reload();
+              }}
+              tintColor={colors.accent}
+            />
+          }
+          ListHeaderComponent={players.error || deals.error ? <Banner tone="danger">{players.error || deals.error}</Banner> : null}
+          ListEmptyComponent={
+            players.error || deals.error ? null : (
+              <Text style={styles.empty}>{search.trim() ? 'No active deals match.' : 'No active deals yet. Tap + to add one.'}</Text>
+            )
+          }
+          renderItem={({ item: p }) => {
+            const bal = Number(p.balance);
+            return (
+              <Pressable
+                onPress={() => nav.navigate('DealPicker', { playerId: p.id })}
+                style={({ pressed }) => [styles.card, styles.shadow, pressed && { opacity: 0.7 }]}
+              >
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{initialsOf(p.display_name)}</Text>
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.name} numberOfLines={1}>
+                    {p.display_name}
+                  </Text>
+                  <Text style={styles.ps}>Profit split active</Text>
+                </View>
+                <Text style={[styles.balance, { color: balanceColor(bal) }]}>{balanceText(bal)}</Text>
+                <ChevronRightIcon color={colors.textTertiary} />
+              </Pressable>
+            );
+          }}
+        />
+      )}
+
+      <Sheet visible={adding} title="Add a deal" subtitle="Select a player" onClose={() => setAdding(false)}>
+        <View style={{ marginBottom: spacing.md }}>
+          <TextField value={pickSearch} onChangeText={setPickSearch} placeholder="Search players…" autoCapitalize="none" />
+        </View>
+        {!candidates.length ? <Text style={styles.empty}>No players match.</Text> : null}
+        {candidates.map((p) => {
           const bal = Number(p.balance);
           return (
-            <Pressable key={p.id} onPress={() => nav.navigate('DealPicker', { playerId: p.id })} style={[styles.row, i > 0 && styles.rowBorder]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.name}>{p.display_name}</Text>
-                {dealIds.has(p.id) ? (
-                  <View style={{ marginTop: 4 }}>
-                    <Badge label="Profit split active" tone="success" />
-                  </View>
-                ) : null}
+            <Pressable key={p.id} onPress={() => choosePlayer(p.id)} style={styles.pickRow}>
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{initialsOf(p.display_name)}</Text>
               </View>
-              <Text style={[styles.money, bal > 0 && { color: colors.successText }, bal < 0 && { color: colors.dangerText }]}>
-                {bal > 0 ? '+' : ''}
-                {N(bal)}
+              <Text style={[styles.name, { flex: 1 }]} numberOfLines={1}>
+                {p.display_name}
               </Text>
+              <Text style={[styles.balance, { color: balanceColor(bal) }]}>{balanceText(bal)}</Text>
             </Pressable>
           );
         })}
-      </Card>
-    </Page>
+      </Sheet>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  muted: { fontSize: 13, color: colors.textSecondary },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md },
-  rowBorder: { borderTopWidth: 1, borderTopColor: colors.border },
+  // box-shadow: 0 1px 3px rgba(28,34,43,0.06), 0 1px 2px rgba(28,34,43,0.04) — colour is textPrimary (#1C222B).
+  shadow: {
+    shadowColor: colors.textPrimary,
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  header: { paddingTop: 4, paddingHorizontal: 16, paddingBottom: 14 },
+  title: { fontSize: 18, fontWeight: '600', color: colors.textPrimary },
+  subtitle: { fontSize: 12, fontWeight: '500', color: colors.textTertiary },
+  searchWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 14 },
+  add: {
+    width: 42,
+    height: 42,
+    borderRadius: radii.md,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  search: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  searchInput: { flex: 1, fontSize: 15, color: colors.textPrimary, padding: 0 },
+  list: { paddingHorizontal: 16, paddingBottom: 24 },
+  empty: { fontSize: 13, color: colors.textSecondary },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  avatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.accentBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 14, fontWeight: '600', color: colors.accentText },
   name: { fontSize: 14.5, fontWeight: '600', color: colors.textPrimary },
-  money: { fontSize: 14.5, fontWeight: '700', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  ps: { fontSize: 11, fontWeight: '600', color: colors.accentText },
+  balance: { fontFamily: fonts.mono, fontSize: 13.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
 });
