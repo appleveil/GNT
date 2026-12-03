@@ -1,17 +1,28 @@
-import type { Player } from '../types';
+import type { NavigatorScreenParams } from '@react-navigation/native';
+
+export type HomeStackParamList = {
+  Dashboard: undefined;
+  Settings: undefined;
+};
+
+export type PlayersStackParamList = {
+  PlayersList: undefined;
+  PlayerLedger: { playerId: number };
+  PlayerPayout: { playerId: number };
+};
 
 export type DealsStackParamList = {
   DealsHome: undefined;
-  DealTypePicker: { player: Player };
-  Fixed: { player: Player };
-  Transfer: { player: Player };
-  ProfitSplit: { player: Player };
+  DealPicker: { playerId: number };
+  DealFixed: { playerId: number };
+  DealTransfer: { playerId: number };
+  DealProfitSplit: { playerId: number };
 };
 
-export type HistoryStackParamList = {
-  History: undefined;
-  // Looked up fresh from local storage by id — see ProfitSplitDetailScreen —
-  // rather than passed through navigation, so it always reflects the
-  // latest local state (e.g. an ended-since arrangement).
-  ProfitSplitDetail: { arrangementId: string };
+export type RootTabParamList = {
+  HomeTab: NavigatorScreenParams<HomeStackParamList> | undefined;
+  PayoutsTab: undefined;
+  PlayersTab: NavigatorScreenParams<PlayersStackParamList> | undefined;
+  LedgersTab: undefined;
+  DealsTab: NavigatorScreenParams<DealsStackParamList> | undefined;
 };

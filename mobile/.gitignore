@@ -36,8 +36,6 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
-# local credentials — see src/api/config.example.ts
-src/api/config.ts
 
 # generated native folders
 /ios

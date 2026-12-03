@@ -27,6 +27,51 @@ export function HistoryTabIcon({ color, size = 21 }: IconProps) {
   );
 }
 
+export function HomeTabIcon({ color, size = 21 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>
+      <Path d="M3 11 12 3l9 8M5 10v10h14V10" />
+    </Svg>
+  );
+}
+
+export function PayoutsTabIcon({ color, size = 21 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>
+      <Rect x={2} y={6} width={20} height={12} rx={2} />
+      <Circle cx={12} cy={12} r={2.5} />
+    </Svg>
+  );
+}
+
+export function PlayersTabIcon({ color, size = 21 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>
+      <Circle cx={9} cy={8} r={3.5} />
+      <Path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.4c2 .8 3.5 2.6 3.5 5.6" />
+    </Svg>
+  );
+}
+
+export function LedgersTabIcon({ color, size = 21 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>
+      <Rect x={4} y={3} width={16} height={18} rx={2} />
+      <Path d="M8 8h8M8 12h8M8 16h5" />
+    </Svg>
+  );
+}
+
+export function MoreTabIcon({ color, size = 21 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>
+      <Circle cx={5} cy={12} r={1.2} />
+      <Circle cx={12} cy={12} r={1.2} />
+      <Circle cx={19} cy={12} r={1.2} />
+    </Svg>
+  );
+}
+
 export function FixedIcon({ color, size = 18 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>

@@ -130,6 +130,7 @@ export function MoneyInput({
   prefix = '₦',
   onFocus,
   onBlur,
+  keyboardType = 'decimal-pad',
 }: {
   value: string;
   onChangeText: (v: string) => void;
@@ -137,6 +138,8 @@ export function MoneyInput({
   prefix?: string;
   onFocus?: () => void;
   onBlur?: () => void;
+  /** Use 'number-pad' for whole-Naira fields. */
+  keyboardType?: import('react-native').KeyboardTypeOptions;
 }) {
   return (
     <View style={styles.moneyInput}>
@@ -147,7 +150,7 @@ export function MoneyInput({
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={colors.textTertiary}
-        keyboardType="decimal-pad"
+        keyboardType={keyboardType}
         onFocus={onFocus}
         onBlur={onBlur}
       />
@@ -162,6 +165,13 @@ export function TextField({
   multiline,
   onFocus,
   onBlur,
+  secureTextEntry,
+  autoCapitalize,
+  keyboardType,
+  returnKeyType,
+  onSubmitEditing,
+  textContentType,
+  autoComplete,
 }: {
   value: string;
   onChangeText: (v: string) => void;
@@ -169,6 +179,13 @@ export function TextField({
   multiline?: boolean;
   onFocus?: () => void;
   onBlur?: () => void;
+  secureTextEntry?: boolean;
+  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  keyboardType?: import('react-native').KeyboardTypeOptions;
+  returnKeyType?: import('react-native').ReturnKeyTypeOptions;
+  onSubmitEditing?: () => void;
+  textContentType?: import('react-native').TextInputProps['textContentType'];
+  autoComplete?: import('react-native').TextInputProps['autoComplete'];
 }) {
   return (
     <TextInput
@@ -180,6 +197,14 @@ export function TextField({
       multiline={multiline}
       onFocus={onFocus}
       onBlur={onBlur}
+      secureTextEntry={secureTextEntry}
+      autoCapitalize={autoCapitalize}
+      autoCorrect={false}
+      keyboardType={keyboardType}
+      returnKeyType={returnKeyType}
+      onSubmitEditing={onSubmitEditing}
+      textContentType={textContentType}
+      autoComplete={autoComplete}
     />
   );
 }

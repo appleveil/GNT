@@ -1,64 +1,167 @@
-import { API_BASE_URL, OWNER_USERNAME, OWNER_PASSWORD } from './config';
+import * as SecureStore from 'expo-secure-store';
+import { API_BASE_URL } from '../config';
+import { ApiError } from './errors';
 
 /**
- * Read-only API client. Silent auth (no login screen — see PLAN.md's
- * mobile-app entry and src/api/config.example.ts's security note):
- * re-authenticates once per app session on first use, caches the access
- * token in memory only (never persisted), and never retries indefinitely
- * — a failure just means callers fall back to their local cache. This
- * client is used ONLY for GET requests (fetching players/balances); Deal
- * writes never touch the network — see src/db.
+ * API client — port of frontend/src/api/axios.js.
+ *  - Bearer access token on every request.
+ *  - On a 401 (non-auth endpoint): one single-flight refresh via
+ *    /api/auth/refresh/, then retry the original request once.
+ *  - The backend ROTATES refresh tokens and blacklists the old one
+ *    (SIMPLE_JWT ROTATE_REFRESH_TOKENS + BLACKLIST_AFTER_ROTATION), so the new
+ *    refresh token MUST be persisted on every refresh.
+ *  - A dead refresh token clears the session and notifies the auth layer.
+ * Tokens live in SecureStore (Keychain / Keystore), never plain storage.
  */
 
+const ACCESS_KEY = 'access_token';
+const REFRESH_KEY = 'refresh_token';
+const REQUEST_TIMEOUT_MS = 15000;
+
 let accessToken: string | null = null;
-let loginPromise: Promise<string> | null = null;
+let refreshPromise: Promise<string | null> | null = null;
+let onSessionExpired: (() => void) | null = null;
 
-async function login(): Promise<string> {
-  const response = await fetch(`${API_BASE_URL}/api/auth/login/`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: OWNER_USERNAME, password: OWNER_PASSWORD }),
-  });
-  if (!response.ok) {
-    throw new Error(`Login failed (${response.status})`);
-  }
-  const data = await response.json();
-  return data.access as string;
+export function setSessionExpiredHandler(fn: (() => void) | null) {
+  onSessionExpired = fn;
 }
 
-async function getAccessToken(): Promise<string> {
-  if (accessToken) return accessToken;
-  if (!loginPromise) {
-    loginPromise = login()
-      .then((token) => {
-        accessToken = token;
-        return token;
-      })
-      .finally(() => {
-        loginPromise = null;
-      });
-  }
-  return loginPromise;
+export async function loadTokens(): Promise<{ access: string | null; refresh: string | null }> {
+  const [access, refresh] = await Promise.all([
+    SecureStore.getItemAsync(ACCESS_KEY),
+    SecureStore.getItemAsync(REFRESH_KEY),
+  ]);
+  accessToken = access;
+  return { access, refresh };
 }
 
-/** GET a path, returning parsed JSON. Throws on any network/auth/HTTP failure — callers decide the offline fallback. */
-export async function authorizedGet<T>(path: string): Promise<T> {
-  const token = await getAccessToken();
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (response.status === 401) {
-    // Token expired mid-session — one silent retry with a fresh login.
-    accessToken = null;
-    const fresh = await getAccessToken();
-    const retry = await fetch(`${API_BASE_URL}${path}`, {
-      headers: { Authorization: `Bearer ${fresh}` },
+export async function saveTokens(access: string, refresh?: string | null) {
+  accessToken = access;
+  await SecureStore.setItemAsync(ACCESS_KEY, access);
+  if (refresh) await SecureStore.setItemAsync(REFRESH_KEY, refresh); // rotated — see note above
+}
+
+export async function clearTokens() {
+  accessToken = null;
+  await Promise.all([SecureStore.deleteItemAsync(ACCESS_KEY), SecureStore.deleteItemAsync(REFRESH_KEY)]);
+}
+
+export async function getRefreshToken() {
+  return SecureStore.getItemAsync(REFRESH_KEY);
+}
+
+async function parse(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+async function rawFetch(path: string, init: RequestInit, token: string | null): Promise<Response> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  // React Native's fetch has no timeout of its own: an unreachable host would leave the app
+  // (including the boot spinner) waiting forever.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: { ...headers, ...(init.headers as object) },
     });
-    if (!retry.ok) throw new Error(`Request failed (${retry.status})`);
-    return retry.json();
+  } catch {
+    throw new ApiError('Cannot reach the server. Check your connection.', null, null);
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/** Refresh the access token (single flight). Returns the new token, or null if the session is dead. */
+export function refreshSession(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const refresh = await getRefreshToken();
+      if (!refresh) return null;
+      try {
+        const response = await rawFetch('/api/auth/refresh/', { method: 'POST', body: JSON.stringify({ refresh }) }, null);
+        if (!response.ok) return null;
+        const data = (await parse(response)) as { access: string; refresh?: string };
+        await saveTokens(data.access, data.refresh);
+        return data.access;
+      } catch {
+        return null; // network failure ≠ dead session; caller surfaces the original error
+      }
+    })().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, params?: Record<string, unknown>): Promise<T> {
+  let url = path;
+  if (params) {
+    const qs = Object.entries(params)
+      .filter(([, v]) => v !== undefined && v !== null && v !== '')
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+      .join('&');
+    if (qs) url += (url.includes('?') ? '&' : '?') + qs;
+  }
+  const init: RequestInit = { method, body: body === undefined ? undefined : JSON.stringify(body) };
+
+  let response = await rawFetch(url, init, accessToken);
+  if (response.status === 401 && !path.startsWith('/api/auth/')) {
+    const fresh = await refreshSession();
+    if (fresh) {
+      response = await rawFetch(url, init, fresh);
+    } else if (!(await getRefreshToken())) {
+      await clearTokens();
+      onSessionExpired?.();
+    }
+  }
+
+  const data = await parse(response);
   if (!response.ok) {
-    throw new Error(`Request failed (${response.status})`);
+    if (response.status === 401 && !path.startsWith('/api/auth/')) {
+      await clearTokens();
+      onSessionExpired?.();
+    }
+    const detail = data && typeof data === 'object' && 'detail' in data ? String((data as { detail: unknown }).detail) : null;
+    throw new ApiError(detail ?? `Request failed (${response.status})`, response.status, data);
   }
-  return response.json();
+  return data as T;
+}
+
+export const api = {
+  get: <T,>(path: string, params?: Record<string, unknown>) => request<T>('GET', `/api${path}`, undefined, params),
+  post: <T,>(path: string, body?: unknown) => request<T>('POST', `/api${path}`, body ?? {}),
+  patch: <T,>(path: string, body?: unknown) => request<T>('PATCH', `/api${path}`, body ?? {}),
+  put: <T,>(path: string, body?: unknown) => request<T>('PUT', `/api${path}`, body ?? {}),
+  delete: <T,>(path: string) => request<T>('DELETE', `/api${path}`),
+};
+
+/** Auth endpoints bypass the refresh-retry (a 401 there means bad credentials). */
+export async function loginRequest(username: string, password: string) {
+  const response = await rawFetch('/api/auth/login/', { method: 'POST', body: JSON.stringify({ username, password }) }, null);
+  const data = await parse(response);
+  if (!response.ok) {
+    throw new ApiError(
+      response.status === 401 ? 'Login failed. Check your username and password.' : `Login failed (${response.status})`,
+      response.status,
+      data,
+    );
+  }
+  return data as { access: string; refresh: string };
+}
+
+export async function logoutRequest(refresh: string) {
+  try {
+    await rawFetch('/api/auth/logout/', { method: 'POST', body: JSON.stringify({ refresh }) }, accessToken);
+  } catch {
+    /* ignore — local state is cleared regardless */
+  }
 }

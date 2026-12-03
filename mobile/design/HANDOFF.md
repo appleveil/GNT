@@ -21,15 +21,19 @@ The `<script>` block at the bottom of each file holds the sample data and the sc
 
 ## Screen map
 
-| Design file | App screen | Notes |
+The app was restructured (Home / Payouts / Players / Ledgers / Deals tabs, live API). Deals now
+lives in the **Deals tab** (`src/navigation/DealsStack.tsx`). Match these files to these screens:
+
+| Design file | App screen | What to match |
 |---|---|---|
-| `Main.dc.html` | `DealsHomeScreen` | Search sticks at the top while the list scrolls. Balance colour: credit green with `+`, debt red with `−`, zero grey. "Profit split active" tag under the name. |
-| `History.dc.html` | `HistoryScreen` | Filter chips: All / Fixed / Transfer / Profit split. Voided rows at 60% opacity with the amount struck through. Only profit split rows are tappable. |
-| `Picker.dc.html` | `DealTypePickerScreen` | Shown for a player in debt. Fixed is enabled only when the balance < 0, Transfer only when > 0. Disabled cards are 45% opacity with replacement text ("No outstanding balance to forgive." / "No available balance to transfer."). |
-| `Fixed.dc.html` | `FixedScreen` | "Clear all" fills in the outstanding amount. Shows an error if the amount is over the balance. The button stays disabled until the amount and reason are valid. |
-| `Transfer.dc.html` | `TransferScreen` | Three parts: fixed top (available balance + search), scrolling list of players in the middle, fixed bottom (amount, reason, button). |
-| `ProfitSplit.dc.html` | `ProfitSplitScreen` | Drawn at full length to show every field. The real screen scrolls, with the Save button pinned at the bottom. |
-| `ProfitSplitDetail.dc.html` | `ProfitSplitDetailScreen` | Read-only. Back goes to History, not Deals. |
+| `Main.dc.html` | `src/screens/DealsScreen.tsx` | Each player is its **own white card** (border, radius 10, small shadow, 8 px apart), not rows inside one card. Each card has a 38 px round avatar with initials (accentBg / accentText), name, "Profit split active" line under the name, balance in IBM Plex Mono (credit green with `+`, debt red with `−`, zero grey `₦0`), chevron on the right. Search box sticks at the top while the list scrolls. |
+| `Picker.dc.html` | `src/screens/DealPickerScreen.tsx` | Title = player name, subtitle "Choose a deal type". Big centred balance card (label "BALANCE", 30 px mono figure, coloured by sign). Three deal-type cards with a 36 px icon tile. Fixed is enabled only when balance < 0, Transfer only when > 0; disabled cards at 45% opacity with replacement text ("No outstanding balance to forgive." / "No available balance to transfer."). |
+| `Fixed.dc.html` | `src/screens/DealFixedScreen.tsx` | Centred "OUTSTANDING" card, ₦-prefixed mono amount field (48 px tall), "Clear all (₦…)" link, over-balance error, Reason textarea, amber "can't be reversed" banner, full-width 52 px button pinned at the bottom, disabled until valid. |
+| `Transfer.dc.html` | `src/screens/DealTransferScreen.tsx` | Three zones: fixed top (green "Available to transfer" banner + search), scrolling list of target players (selected = accent border + accentBg), fixed bottom (amount, reason, button). |
+| `ProfitSplit.dc.html` | `src/screens/DealProfitSplitScreen.tsx` | Active-arrangement status card with progress bar at the top. Then two section cards, Stake and Payout, each with an icon tile and radio-card options; Renews as a 4-way segmented control; optional limits indented with a left rule. Save button pinned at the bottom. |
+| `History.dc.html`, `ProfitSplitDetail.dc.html` | Deal history (now per player, in `DealPickerScreen`) | Use the history row style: 32 px coloured icon tile per deal type, title, reason, time, mono amount on the right; voided rows at 60% opacity with the amount struck through. Profit split records open a read-only detail view styled like `ProfitSplitDetail.dc.html`. |
+
+Keep the app's current data, API calls and navigation. Change the **look** to match.
 
 ## States that are mockup-only (don't copy these)
 
