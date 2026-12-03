@@ -446,7 +446,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   segmentBtn: { flex: 1, paddingVertical: 9, borderRadius: 6, alignItems: 'center' },
-  segmentBtnActive: { backgroundColor: colors.surface },
+  segmentBtnActive: { backgroundColor: colors.accent },
   segmentText: { fontSize: 12.5, fontWeight: '600', color: colors.textSecondary },
-  segmentTextActive: { color: colors.accentText },
+  segmentTextActive: { color: '#fff', fontWeight: '700' },
 });
