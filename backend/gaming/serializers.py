@@ -42,7 +42,7 @@ class ClubSettingsSerializer(serializers.ModelSerializer):
             'cashier_can_initiate_payout',
             'observe_min_player_time', 'min_player_time_minutes',
             'track_away_from_table', 'away_max_minutes',
-            'auto_issue_buy_in_on_seating',
+            'auto_issue_buy_in_on_seating', 'deals_list_scope',
         ]
 
     # 30-minute floor, 30-minute increments — see ClubSettings' own

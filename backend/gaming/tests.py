@@ -2206,10 +2206,25 @@ class ProfitSplitArrangementTests(APITestCase):
                 payout_split_method=ProfitSplitArrangement.PayoutSplitMethod.FIXED,
             )
 
-    def test_creating_a_new_arrangement_deactivates_the_previous_one(self):
+    def test_a_new_arrangement_is_refused_while_one_is_active(self):
+        # Revised 2026-12-03: the Owner must end the current deal first (it used to be
+        # deactivated automatically when a new one was created).
         first = services.create_profit_split_arrangement(
             self.player, self.owner, house_stake_pct=Decimal(50), cap_amount=Decimal(100000),
         )
+        with self.assertRaises(InvalidStateError):
+            services.create_profit_split_arrangement(
+                self.player, self.owner, house_stake_pct=Decimal(30), cap_amount=Decimal(50000),
+            )
+        first.refresh_from_db()
+        self.assertTrue(first.is_active)  # untouched
+        self.assertEqual(ProfitSplitArrangement.objects.filter(player=self.player).count(), 1)
+
+    def test_a_new_arrangement_is_allowed_once_the_previous_one_is_ended(self):
+        first = services.create_profit_split_arrangement(
+            self.player, self.owner, house_stake_pct=Decimal(50), cap_amount=Decimal(100000),
+        )
+        services.deactivate_profit_split_arrangement(first, self.owner)
         second = services.create_profit_split_arrangement(
             self.player, self.owner, house_stake_pct=Decimal(30), cap_amount=Decimal(50000),
         )
@@ -2217,6 +2232,15 @@ class ProfitSplitArrangementTests(APITestCase):
         self.assertFalse(first.is_active)
         self.assertIsNotNone(first.deactivated_at)
         self.assertTrue(second.is_active)
+
+    def test_the_api_refuses_a_second_active_deal_with_a_clear_message(self):
+        self.client.force_authenticate(self.owner)
+        body = {'player': self.player.id, 'house_stake_pct': '50', 'cap_amount': '100000'}
+        self.assertEqual(self.client.post('/api/deals/profit-split/', body).status_code, status.HTTP_201_CREATED)
+        response = self.client.post('/api/deals/profit-split/', body)
+        self.assertGreaterEqual(response.status_code, 400)
+        self.assertLess(response.status_code, 500)
+        self.assertIn('already has an active deal', str(response.data))
 
     def test_owner_can_create_via_api(self):
         self.client.force_authenticate(self.owner)
@@ -4770,3 +4794,73 @@ class ProfitSplitIndefiniteTests(APITestCase):
         result = selectors.profit_split_results([arrangement.id])[arrangement.id]
         self.assertEqual(result['net'], Decimal(0))
         self.assertIsNone(result['net_pct'])
+
+
+class DealsListScopeTests(APITestCase):
+    """
+    ClubSettings.deals_list_scope (2026-12-03): what the figure on each Deals-list card counts —
+    the player's present deal only (default), or every deal they have ever had.
+    """
+
+    def setUp(self):
+        self.owner = StaffUser.objects.create_user(username='owner_scope', password='x', role=StaffUser.Role.OWNER)
+        self.cashier = StaffUser.objects.create_user(username='cashier_scope', password='x', role=StaffUser.Role.CASHIER)
+        self.player = Player.objects.create(account_code='WWI SCP1', display_name='Scope Player')
+        self.fm = FloorManager(name='Scope Floor Boss', created_by=self.owner)
+        self.fm.set_pin('5555')
+        self.fm.save()
+        # Liam's shape: an ENDED deal that covered 1,000,000 and a current one that covered 450,000.
+        old = services.create_profit_split_arrangement(
+            self.player, self.owner, house_stake_pct=Decimal(100), cap_amount=Decimal(1000000),
+        )
+        self._stake(old, 1000000, 90)
+        services.deactivate_profit_split_arrangement(old, self.owner)
+        self.current = services.create_profit_split_arrangement(
+            self.player, self.owner, house_stake_pct=Decimal(100), cap_amount=Decimal(1000000),
+        )
+        self._stake(self.current, 450000, 91)
+
+    def _stake(self, arrangement, amount, number):
+        game_day = services.open_game_day(number, timezone.now(), self.owner)
+        services.record_transaction(
+            type=Transaction.Type.CHIPS_OUT, amount=Decimal(amount), recorded_by=self.cashier,
+            game_day=game_day, player=self.player, floor_manager_id=self.fm.pk, floor_manager_pin='5555',
+        )
+
+    def _row(self):
+        self.client.force_authenticate(self.owner)
+        rows = self.client.get('/api/deals/profit-split/active/').data
+        return next(r for r in rows if r['id'] == self.current.id)
+
+    def test_default_scope_is_the_present_deal_only(self):
+        self.assertEqual(ClubSettings.load().deals_list_scope, ClubSettings.DealsListScope.CURRENT)
+        row = self._row()
+        self.assertEqual(Decimal(str(row['stake_total'])), Decimal(450000))
+        self.assertEqual(Decimal(str(row['net'])), Decimal(-450000))
+
+    def test_lifetime_scope_counts_every_deal_the_player_has_had(self):
+        settings_obj = ClubSettings.load()
+        settings_obj.deals_list_scope = ClubSettings.DealsListScope.LIFETIME
+        settings_obj.save()
+        row = self._row()
+        self.assertEqual(Decimal(str(row['stake_total'])), Decimal(1450000))
+        self.assertEqual(Decimal(str(row['net'])), Decimal(-1450000))
+        self.assertEqual(Decimal(str(row['net_pct'])), Decimal('-100.0'))
+
+    def test_only_the_owner_can_change_the_scope(self):
+        self.client.force_authenticate(self.cashier)
+        response = self.client.patch('/api/club-settings/', {'deals_list_scope': 'LIFETIME'}, format='json')
+        self.assertGreaterEqual(response.status_code, 400)
+        self.client.force_authenticate(self.owner)
+        response = self.client.patch('/api/club-settings/', {'deals_list_scope': 'LIFETIME'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(ClubSettings.load().deals_list_scope, 'LIFETIME')
+        bad = self.client.patch('/api/club-settings/', {'deals_list_scope': 'NONSENSE'}, format='json')
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_deal_history_rows_say_which_deal_they_belong_to(self):
+        self.client.force_authenticate(self.owner)
+        rows = self.client.get('/api/transactions/deal-history/', {'player': self.player.id}).data
+        stake_rows = [r for r in rows if r['type'] == Transaction.Type.PROFIT_SPLIT_STAKE]
+        self.assertEqual(len(stake_rows), 2)
+        self.assertEqual({r['profit_split_arrangement'] for r in stake_rows}, {self.current.id - 1, self.current.id})

@@ -725,16 +725,42 @@ def profit_split_results(arrangement_ids):
     for row in rows:
         target = stake if row['type'] == Transaction.Type.PROFIT_SPLIT_STAKE else returned
         target[row['profit_split_arrangement_id']] = row['total']
-    results = {}
-    for arrangement_id in arrangement_ids:
-        stake_total = stake.get(arrangement_id, Decimal('0'))
-        return_total = returned.get(arrangement_id, Decimal('0'))
-        net = return_total - stake_total
-        net_pct = (net / stake_total * Decimal('100')).quantize(Decimal('0.1')) if stake_total > 0 else None
-        results[arrangement_id] = {
-            'stake_total': stake_total, 'return_total': return_total, 'net': net, 'net_pct': net_pct,
-        }
-    return results
+    return {
+        arrangement_id: _profit_split_result(stake.get(arrangement_id, Decimal('0')), returned.get(arrangement_id, Decimal('0')))
+        for arrangement_id in arrangement_ids
+    }
+
+
+def profit_split_results_by_player(player_ids):
+    """
+    The same figures as profit_split_results, but summed across EVERY deal each player has
+    ever had (ended ones included) — the "lifetime of all deals" view of the Deals list
+    (ClubSettings.deals_list_scope). Returns {player_id: {...}}; one grouped query.
+    """
+    rows = (
+        Transaction.objects.filter(
+            profit_split_arrangement__player_id__in=player_ids,
+            type__in=(Transaction.Type.PROFIT_SPLIT_STAKE, Transaction.Type.PROFIT_SPLIT_RETURN),
+            is_voided=False,
+        )
+        .values('profit_split_arrangement__player_id', 'type')
+        .annotate(total=Coalesce(Sum('amount'), ZERO))
+    )
+    stake = {}
+    returned = {}
+    for row in rows:
+        target = stake if row['type'] == Transaction.Type.PROFIT_SPLIT_STAKE else returned
+        target[row['profit_split_arrangement__player_id']] = row['total']
+    return {
+        player_id: _profit_split_result(stake.get(player_id, Decimal('0')), returned.get(player_id, Decimal('0')))
+        for player_id in player_ids
+    }
+
+
+def _profit_split_result(stake_total, return_total):
+    net = return_total - stake_total
+    net_pct = (net / stake_total * Decimal('100')).quantize(Decimal('0.1')) if stake_total > 0 else None
+    return {'stake_total': stake_total, 'return_total': return_total, 'net': net, 'net_pct': net_pct}
 
 
 def chips_room_remaining(player, game_day):

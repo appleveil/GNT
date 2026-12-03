@@ -618,8 +618,13 @@ class ActiveProfitSplitArrangementsView(APIView):
     def get(self, request):
         arrangements = list(ProfitSplitArrangement.objects.filter(is_active=True))
         data = ProfitSplitArrangementSerializer(arrangements, many=True).data
-        # Each deal's result over its whole life (stake covered vs payout cuts taken),
-        # for the mobile Deals list's profit indicator — one grouped query for all deals.
+        # Each deal's result (stake covered vs payout cuts taken), for the mobile Deals list's
+        # profit indicator, in one grouped query. What it counts is the Owner's choice
+        # (ClubSettings.deals_list_scope): the present deal only (default), or every deal the
+        # player has ever had.
+        if ClubSettings.load().deals_list_scope == ClubSettings.DealsListScope.LIFETIME:
+            by_player = selectors.profit_split_results_by_player([a.player_id for a in arrangements])
+            return Response([{**row, **by_player[row['player']]} for row in data])
         results = selectors.profit_split_results([a.id for a in arrangements])
         return Response([{**row, **results[row['id']]} for row in data])
 

@@ -1297,10 +1297,11 @@ def create_profit_split_arrangement(
     "Deals" Profit Split (added 2026-09-20) — Owner-only, checked here
     explicitly (not just at the view layer), same pattern as
     record_deal_transfer/approve_payout: a standalone single-purpose action
-    with no other legitimate caller. Creating a new arrangement for a
-    player automatically deactivates any previous active one for them —
-    see ProfitSplitArrangement's docstring on why only one is meant to
-    apply at a time. Both the stake side (record_transaction's CHIPS_OUT
+    with no other legitimate caller. A player with an active arrangement
+    can't be given another: the Owner must end the current one first
+    (revised 2026-12-03 — it used to deactivate the previous one
+    automatically). See ProfitSplitArrangement's docstring on why only one
+    is meant to apply at a time. Both the stake side (record_transaction's CHIPS_OUT
     branch) and the payout side (that same function's CHIPS_IN branch, via
     _compute_profit_split_return) are enforced automatically.
     """
@@ -1311,9 +1312,12 @@ def create_profit_split_arrangement(
         payout_split_method, custom_ratio_pct, fixed_amount,
     )
     with db_transaction.atomic():
-        ProfitSplitArrangement.objects.filter(player=player, is_active=True).update(
-            is_active=False, deactivated_at=timezone.now(),
-        )
+        # Lock the player's row so two simultaneous requests can't both pass this check.
+        Player.objects.select_for_update().get(pk=player.pk)
+        if ProfitSplitArrangement.objects.filter(player=player, is_active=True).exists():
+            raise InvalidStateError(
+                f"{player.display_name} already has an active deal — end it before setting up a new one."
+            )
         arrangement = ProfitSplitArrangement.objects.create(
             player=player, house_stake_pct=house_stake_pct, cap_amount=cap_amount,
             reset_cadence=reset_cadence, ends_at=ends_at, max_resets=max_resets,

@@ -187,6 +187,16 @@ class ClubSettings(models.Model):
     # action behind them. Owner-only, like cashier_can_initiate_payout.
     auto_issue_buy_in_on_seating = models.BooleanField(default=False)
 
+    # Added 2026-12-03: what the figure on each card of the mobile Deals list counts.
+    # CURRENT = the player's present (active) deal only — the default. LIFETIME = every deal
+    # the player has ever had, ended ones included (matching the player's deal history).
+    # Owner-only. Read by ActiveProfitSplitArrangementsView.
+    class DealsListScope(models.TextChoices):
+        CURRENT = 'CURRENT', 'Present deal only'
+        LIFETIME = 'LIFETIME', 'Lifetime of all deals'
+
+    deals_list_scope = models.CharField(max_length=10, choices=DealsListScope.choices, default=DealsListScope.CURRENT)
+
     def save(self, *args, **kwargs):
         self.pk = 1
         super().save(*args, **kwargs)
@@ -340,9 +350,11 @@ class ProfitSplitArrangement(models.Model):
 
     History is preserved like everywhere else in this schema — a player can
     have many arrangements over time; `is_active` marks the current one.
-    Creating a new one for a player automatically deactivates any previous
-    active one (see gaming.services.create_profit_split_arrangement) — only
-    one is meant to apply at a time, though nothing at the DB level forbids
+    A player can't be given a new one while another is still active — the
+    Owner has to end the current one first (see
+    gaming.services.create_profit_split_arrangement; revised 2026-12-03, it
+    used to deactivate the previous one automatically). Only one is meant to
+    apply at a time, though nothing at the DB level forbids
     two rows both being active, consistent with how this schema generally
     prefers a service-layer rule over a hard constraint where history must
     still be preserved.
