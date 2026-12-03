@@ -22,6 +22,10 @@
  *      close, discrepancy first).
  * Whichever checks apply run in that order before the shared
  * useAuthorizerConfirm PIN modal opens.
+ *
+ * Added 2026-10-03: when preview.can_discard is set (nothing to reconcile —
+ * see gaming.selectors.game_day_is_discardable), none of the above runs;
+ * the dialog offers to discard the game-day outright instead, no PIN.
  */
 import { ref } from 'vue'
 import api from '@/api/axios'
@@ -29,6 +33,8 @@ import { useGameDayStore } from '@/stores/gameDay'
 import { useClubSettingsStore } from '@/stores/clubSettings'
 import { useAuthorizerConfirm } from '@/composables/useAuthorizerConfirm'
 import { usePlainConfirm } from '@/composables/usePlainConfirm'
+import { useToast } from '@/composables/useToast'
+import { readApiError } from '@/utils/apiError'
 
 export const preview = ref(null) // null = dialog closed; the close-preview payload otherwise
 export const error = ref('') // preview-LOAD failures only — see confirm()'s own error handling
@@ -36,22 +42,49 @@ export const discrepancyReason = ref('') // bound to the reason textarea when pr
 // True while showing "are you sure there's no rake?" in place of the
 // normal actions row.
 export const rakeConfirmStep = ref(false)
+export const discarding = ref(false)
+export const discardError = ref('')
 
 export function useCloseGameDay() {
   const gameDay = useGameDayStore()
   const clubSettings = useClubSettingsStore()
   const { confirm: authorize } = useAuthorizerConfirm()
   const { plainConfirm } = usePlainConfirm()
+  const toast = useToast()
+
+  async function loadPreview() {
+    const { data } = await api.get(`/game-days/${gameDay.current.id}/close-preview/`)
+    preview.value = data
+  }
 
   async function openConfirm() {
     error.value = ''
+    discardError.value = ''
     discrepancyReason.value = ''
     rakeConfirmStep.value = false
     try {
-      const { data } = await api.get(`/game-days/${gameDay.current.id}/close-preview/`)
-      preview.value = data
+      await loadPreview()
     } catch {
       error.value = 'Could not load game-day totals.'
+    }
+  }
+
+  async function discard() {
+    const number = gameDay.current?.number
+    discarding.value = true
+    discardError.value = ''
+    try {
+      await api.post(`/game-days/${gameDay.current.id}/discard/`)
+      preview.value = null
+      gameDay.current = null
+      toast.success(`Game-Day #${number} discarded.`)
+    } catch (err) {
+      discardError.value = readApiError(err, 'Could not discard this game-day.').message
+      // Something may have been recorded on another device meanwhile —
+      // refresh so the dialog switches to the normal close if so.
+      try { await loadPreview() } catch { /* keep the current preview */ }
+    } finally {
+      discarding.value = false
     }
   }
 
@@ -111,14 +144,16 @@ export function useCloseGameDay() {
   }
 
   function cancel() {
+    if (discarding.value) return
     preview.value = null
     error.value = ''
+    discardError.value = ''
     discrepancyReason.value = ''
     rakeConfirmStep.value = false
   }
 
   return {
-    preview, error, discrepancyReason, rakeConfirmStep,
-    openConfirm, confirm, acknowledgeDiscrepancy, confirmNoRake, cancelRakeConfirm, cancel,
+    preview, error, discrepancyReason, rakeConfirmStep, discarding, discardError,
+    openConfirm, confirm, acknowledgeDiscrepancy, confirmNoRake, cancelRakeConfirm, cancel, discard,
   }
 }

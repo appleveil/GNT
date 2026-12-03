@@ -18,11 +18,15 @@ import { describeChipsVariance } from '@/utils/chipsVariance'
 //   4. otherwise, the plain "Close Game-Day" button, which now hands off
 //      to the shared Floor-Manager-PIN modal (or Owner-or-FM when a
 //      discrepancy was just acknowledged) via useAuthorizerConfirm.
+//   0. can_discard (added 2026-10-03) — nothing to reconcile, so none of
+//      the above applies: offer to discard the game-day instead, no PIN.
 const gameDay = useGameDayStore()
 const {
-  preview, error, discrepancyReason, rakeConfirmStep,
-  confirm, acknowledgeDiscrepancy, confirmNoRake, cancelRakeConfirm, cancel,
+  preview, error, discrepancyReason, rakeConfirmStep, discarding, discardError,
+  confirm, acknowledgeDiscrepancy, confirmNoRake, cancelRakeConfirm, cancel, discard,
 } = useCloseGameDay()
+
+const nothingIssued = computed(() => Number(preview.value?.chips_out_total) === 0)
 
 const tonightsVariance = computed(() => preview.value ? describeChipsVariance(preview.value.chips_variance) : null)
 const outstandingAfterClose = computed(() => preview.value ? describeChipsVariance(preview.value.outstanding_chips_after_close) : null)
@@ -42,8 +46,30 @@ const N = n => `₦${Number(n).toLocaleString()}`
 
 <template>
   <div v-if="preview" class="overlay" @click.self="cancel">
-    <div class="dialog card">
+    <div v-if="preview.can_discard" class="dialog card">
+      <div class="eyebrow">Discard Game-Day #{{ gameDay.current?.number }}?</div>
+      <p class="discard-note">
+        Nothing needs reconciling:
+        <template v-if="nothingIssued">no chips were issued</template>
+        <template v-else>the only chips issued ({{ N(preview.chips_out_total) }}) all came back</template>,
+        and no payments were recorded.
+      </p>
+      <p class="discard-sub">
+        The game-day will be removed instead of closed. It won't appear in any ledger, and its number will be
+        used for the next game-day.
+      </p>
+      <p v-if="discardError" class="form-error">{{ discardError }}</p>
+      <div class="actions">
+        <button class="btn btn--secondary" type="button" :disabled="discarding" @click="cancel">Cancel</button>
+        <button class="btn btn--primary" type="button" :disabled="discarding" @click="discard">
+          {{ discarding ? 'Discarding…' : 'Discard Game-Day' }}
+        </button>
+      </div>
+    </div>
+
+    <div v-else class="dialog card">
       <div class="eyebrow">Close Game-Day #{{ gameDay.current?.number }}?</div>
+      <p v-if="discardError" class="form-error">{{ discardError }}</p>
 
       <div class="stats">
         <div class="stat-row"><span>Total players</span><span class="money">{{ preview.num_players_seated }}</span></div>
@@ -172,6 +198,18 @@ const N = n => `₦${Number(n).toLocaleString()}`
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   resize: vertical;
+}
+.discard-note {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-primary);
+  margin-top: 12px;
+}
+.discard-sub {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  margin-top: 8px;
 }
 .rake-check {
   font-size: 13.5px;

@@ -54,6 +54,7 @@ const ACTIONS = [
   ['DEAL_TRANSFER', "Transferred a player's balance"], ['VOID', 'Voided an entry'],
   ['SEAT_PLAYER', 'Seated a player'], ['LEAVE_TABLE', 'Marked a player as left the table'],
   ['MOVE_SEAT', 'Moved a seat'], ['OPEN_GAME_DAY', 'Opened a game-day'], ['CLOSE_GAME_DAY', 'Closed a game-day'],
+  ['DISCARD_GAME_DAY', 'Discarded an empty game-day'],
   ['PAYOUT_REQUESTED', 'Requested a payout'], ['PAYOUT_APPROVED', 'Approved a payout'],
   ['PAYOUT_REJECTED', 'Rejected a payout'], ['DEAL_CREATED', 'Set up a deal'], ['DEAL_ENDED', 'Ended a deal'],
   ['CREDIT_LIMIT_CHANGED', "Changed a player's credit limit"], ['SETTINGS_CHANGED', 'Changed club settings'],
