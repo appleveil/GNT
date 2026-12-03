@@ -1,14 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import Page from '../components/Page';
-import Sheet from '../components/Sheet';
-import { Banner, Card, Field, MoneyInput, PrimaryButton, TextField } from '../components/ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChevronLeftIcon, SearchIcon } from '../components/icons';
+import { Banner, Field, MoneyInput, Screen, TextField, signedNaira } from '../components/ui';
 import { api } from '../api/client';
 import { readApiError } from '../api/errors';
 import { useApi } from '../hooks/useApi';
 import type { DealFlowParamList } from '../navigation/types';
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, fonts, radii, spacing } from '../theme/tokens';
 import { formatAmountForDisplay, parseAmountInput } from '../utils/amount';
 import { N } from '../utils/format';
 import type { Player } from '../types/api';
@@ -19,14 +19,18 @@ import type { Player } from '../types/api';
  * pair, always on Outstanding — no game-day). The recipient is chosen from a
  * searchable sheet; amount can't exceed the available balance and a reason is
  * required.
+ *
+ * Styled to design/Transfer.dc.html: header drawn here (native header hidden), then three zones —
+ * fixed top (available balance + search), a scrolling list of recipients, and a fixed bottom
+ * (amount, reason, button).
  */
 export default function DealTransferScreen({ route, navigation }: NativeStackScreenProps<DealFlowParamList, 'DealTransfer'>) {
   const { playerId } = route.params;
+  const insets = useSafeAreaInsets();
   const player = useApi<Player>(`/players/${playerId}/`);
   const everyone = useApi<Player[]>('/players/');
 
   const [target, setTarget] = useState<Player | null>(null);
-  const [picking, setPicking] = useState(false);
   const [search, setSearch] = useState('');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -72,31 +76,75 @@ export default function DealTransferScreen({ route, navigation }: NativeStackScr
     }
   }
 
+  const canSubmitNow = canSubmit && !submitting;
+
   return (
-    <Page underHeader loading={(player.loading && !p) || (everyone.loading && !everyone.data)} error={player.error || everyone.error}>
-      {p ? (
-        <>
-          <Text style={styles.title}>Transfer</Text>
-          <Text style={styles.sub}>
-            From {p.display_name} · {p.account_code}
-          </Text>
+    <Screen>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={{ height: insets.top }} />
+        <View style={styles.header}>
+          <Pressable onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Back to deal types" style={[styles.back, styles.shadow]}>
+            <ChevronLeftIcon color={colors.textSecondary} />
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>Transfer</Text>
+            {p ? (
+              <Text style={styles.subtitle} numberOfLines={1}>
+                {p.display_name}
+              </Text>
+            ) : null}
+          </View>
+        </View>
 
-          {available <= 0 ? (
+        {(player.loading && !p) || (everyone.loading && !everyone.data) ? (
+          <ActivityIndicator color={colors.accent} style={{ marginTop: 24 }} />
+        ) : !p ? (
+          <View style={{ paddingHorizontal: 16 }}>{player.error || everyone.error ? <Banner tone="danger">{player.error || everyone.error || ''}</Banner> : null}</View>
+        ) : available <= 0 ? (
+          <View style={{ paddingHorizontal: 16 }}>
             <Banner tone="danger">{p.display_name} has no available balance — a Transfer requires a positive balance to give away.</Banner>
-          ) : (
-            <>
-              <Card style={styles.balanceCard}>
-                <Text style={styles.balanceLabel}>Available to transfer</Text>
-                <Text style={styles.balance}>{N(available)}</Text>
-              </Card>
+          </View>
+        ) : (
+          <>
+            <View style={styles.top}>
+              {player.error || everyone.error ? <Banner tone="danger">{player.error || everyone.error || ''}</Banner> : null}
+              <View style={[styles.availCard, styles.shadow]}>
+                <Text style={styles.availLabel}>Available to transfer</Text>
+                <Text style={styles.avail}>+{N(available)}</Text>
+              </View>
+              <View style={[styles.search, styles.shadow]}>
+                <SearchIcon color={colors.textTertiary} />
+                <TextInput
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Search players to transfer to…"
+                  placeholderTextColor={colors.textTertiary}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  accessibilityLabel="Search players to transfer to"
+                  style={styles.searchInput}
+                />
+              </View>
+            </View>
 
-              <Field label="Transfer to" required>
-                <Pressable style={styles.picker} onPress={() => setPicking(true)}>
-                  <Text style={target ? styles.pickerText : styles.pickerPlaceholder}>{target ? target.display_name : 'Choose a player…'}</Text>
-                  <Text style={styles.chevron}>▾</Text>
-                </Pressable>
-              </Field>
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
+              <Text style={styles.listLabel}>
+                Transfer to <Text style={{ color: colors.dangerText }}>*</Text>
+              </Text>
+              {!candidates.length ? <Text style={styles.muted}>No players match.</Text> : null}
+              {candidates.map((c) => {
+                const bal = Number(c.balance);
+                const on = target?.id === c.id;
+                return (
+                  <Pressable key={c.id} onPress={() => setTarget(c)} accessibilityState={{ selected: on }} style={[styles.option, on && styles.optionOn]}>
+                    <Text style={styles.optionName}>{c.display_name}</Text>
+                    <Text style={[styles.optionMoney, { color: bal > 0 ? colors.successText : bal < 0 ? colors.dangerText : colors.textTertiary }]}>{signedNaira(bal)}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
 
+            <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
               <Field label="Amount" required error={amountError ?? undefined}>
                 <MoneyInput
                   value={formatAmountForDisplay(amount)}
@@ -105,81 +153,87 @@ export default function DealTransferScreen({ route, navigation }: NativeStackScr
                   keyboardType="number-pad"
                 />
               </Field>
-
               <Field label="Reason" required>
                 <TextField value={reason} onChangeText={setReason} placeholder="Why is this being transferred?" multiline />
               </Field>
-
               {error ? <Banner tone="danger">{error}</Banner> : null}
-              <PrimaryButton title="Transfer" onPress={confirm} disabled={!canSubmit} loading={submitting} />
-            </>
-          )}
-
-          <Sheet visible={picking} title="Transfer to" onClose={() => setPicking(false)}>
-            <View style={{ marginVertical: spacing.md }}>
-              <TextField value={search} onChangeText={setSearch} placeholder="Search players…" autoCapitalize="none" />
-            </View>
-            {!candidates.length ? <Text style={styles.muted}>No players match.</Text> : null}
-            {candidates.map((c) => (
               <Pressable
-                key={c.id}
-                style={[styles.option, target?.id === c.id && styles.optionOn]}
-                onPress={() => {
-                  setTarget(c);
-                  setPicking(false);
-                  setSearch('');
-                }}
+                onPress={confirm}
+                disabled={!canSubmitNow}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !canSubmitNow }}
+                style={[styles.button, canSubmit ? styles.buttonOn : styles.buttonOff]}
               >
-                <Text style={styles.optionName}>{c.display_name}</Text>
-                <Text
-                  style={[
-                    styles.optionMoney,
-                    Number(c.balance) > 0 && { color: colors.successText },
-                    Number(c.balance) < 0 && { color: colors.dangerText },
-                  ]}
-                >
-                  {N(c.balance)}
-                </Text>
+                {submitting ? <ActivityIndicator color="#fff" /> : <Text style={[styles.buttonText, { color: canSubmit ? '#fff' : colors.textSecondary }]}>Transfer</Text>}
               </Pressable>
-            ))}
-          </Sheet>
-        </>
-      ) : null}
-    </Page>
+            </View>
+          </>
+        )}
+      </KeyboardAvoidingView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 22, fontWeight: '700', color: colors.textPrimary },
-  sub: { fontSize: 12.5, color: colors.textSecondary, marginTop: 2, marginBottom: spacing.lg },
-  muted: { fontSize: 13, color: colors.textSecondary },
-  balanceCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: spacing.lg },
-  balanceLabel: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
-  balance: { fontSize: 19, fontWeight: '700', color: colors.successText, fontVariant: ['tabular-nums'] },
-  picker: {
+  // box-shadow: 0 1px 3px rgba(28,34,43,0.06), 0 1px 2px rgba(28,34,43,0.04) — colour is textPrimary (#1C222B).
+  shadow: {
+    shadowColor: colors.textPrimary,
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 4, paddingHorizontal: 16, paddingBottom: 14 },
+  back: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 18, fontWeight: '600', color: colors.textPrimary },
+  subtitle: { fontSize: 12, fontWeight: '500', color: colors.textTertiary },
+  top: { paddingHorizontal: 16, paddingBottom: 14 },
+  availCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 52,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radii.md,
+    justifyContent: 'space-between',
     backgroundColor: colors.surface,
-    paddingHorizontal: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
   },
-  pickerText: { flex: 1, fontSize: 15, color: colors.textPrimary },
-  pickerPlaceholder: { flex: 1, fontSize: 15, color: colors.textTertiary },
-  chevron: { color: colors.textSecondary, fontSize: 14 },
+  availLabel: { fontSize: 12, fontWeight: '600', color: colors.textTertiary },
+  avail: { fontFamily: fonts.mono, fontSize: 19, fontWeight: '700', color: colors.successText, fontVariant: ['tabular-nums'] },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  searchInput: { flex: 1, fontSize: 15, color: colors.textPrimary, padding: 0 },
+  list: { paddingHorizontal: 16, paddingBottom: 12, gap: 8 },
+  listLabel: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, color: colors.textTertiary, marginHorizontal: 2, marginBottom: 0 },
+  muted: { fontSize: 13, color: colors.textSecondary },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: radii.sm,
     borderWidth: 1.5,
     borderColor: colors.border,
-    borderRadius: radii.sm,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
+    backgroundColor: colors.surface,
   },
   optionOn: { borderColor: colors.accent, backgroundColor: colors.accentBg },
-  optionName: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
-  optionMoney: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  optionName: { fontSize: 13.5, fontWeight: '600', color: colors.textPrimary },
+  optionMoney: { fontFamily: fonts.mono, fontSize: 13.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  bottom: { paddingTop: 12, paddingHorizontal: 16, backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.border },
+  button: { height: 52, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center' },
+  buttonOn: { backgroundColor: colors.accent },
+  buttonOff: { backgroundColor: colors.borderStrong },
+  buttonText: { fontSize: 15, fontWeight: '600' },
 });
