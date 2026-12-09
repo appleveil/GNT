@@ -1,0 +1,10 @@
+.git
+frontend
+mobile
+**/node_modules
+**/venv
+**/__pycache__
+**/.env
+*.docx
+*.pages
+.DS_Store
