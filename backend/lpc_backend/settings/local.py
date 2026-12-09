@@ -5,7 +5,7 @@ from .base import *
 DEBUG = True
 
 ALLOWED_HOSTS = [
-    'localhost', '127.0.0.1', '192.168.100.2', '192.168.88.12',
+    'localhost', '127.0.0.1', '192.168.100.2', '192.168.88.12', '10.72.130.42',
     '4448-102-88-168-35.ngrok-free.app', 'test1.localhost', 'test2.localhost',
     'admin.localhost',
 ]
