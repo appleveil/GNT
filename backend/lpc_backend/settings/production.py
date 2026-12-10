@@ -55,3 +55,13 @@ SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 # still defaults to a localhost Redis URL, but that connection is only
 # ever opened when a task is actually submitted — there are none, and the
 # `worker`/`beat` Procfile processes aren't deployed, so this is inert.
+
+# Send errors (including 500 tracebacks from django.request) to stdout so the
+# host's logs show them. Django's default config only mails admins in production.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {'console': {'class': 'logging.StreamHandler'}},
+    'root': {'handlers': ['console'], 'level': 'WARNING'},
+    'loggers': {'django.request': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False}},
+}
