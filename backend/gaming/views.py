@@ -223,6 +223,7 @@ class GameDayViewSet(viewsets.ReadOnlyModelViewSet):
                 game_day, request.user, player=data.get('player'),
                 player_fields=({'display_name': data['display_name']} if 'player' not in data else None),
                 seat_number=data.get('seat_number'),
+                creation_key=request.headers.get('Idempotency-Key'),
             )
         except TableFullError as exc:
             # Caught here (not left to the global handler) so the response can
@@ -446,6 +447,18 @@ class TransactionViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         if txn_type in OWNER_ONLY_TRANSACTION_TYPES and request.user.role != StaffUser.Role.OWNER:
             return Response(
                 {'detail': 'Only the Owner can record this transaction type.'}, status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if (
+            data.get('game_day') is None
+            and txn_type in (
+                Transaction.Type.PAYMENT_CASH, Transaction.Type.PAYMENT_TRANSFER, Transaction.Type.PAYMENT_POS,
+            )
+            and request.user.role != StaffUser.Role.OWNER
+        ):
+            return Response(
+                {'detail': 'Only the Owner can record a payment outside a game-day.'},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         txn = services.record_transaction(

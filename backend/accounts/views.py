@@ -9,6 +9,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
@@ -24,6 +25,7 @@ PIN_MAX_LENGTH = 8
 from .serializers import (
     AccountCodeSerializer,
     ActivityLogSerializer,
+    ChangePasswordSerializer,
     FloorManagerSerializer,
     PlayerBankAccountSerializer,
     PlayerSerializer,
@@ -32,6 +34,7 @@ from .serializers import (
     StaffPasswordResetSerializer,
     StaffUserCreateSerializer,
     StaffUserSerializer,
+    paid_player_ids,
 )
 
 
@@ -61,6 +64,30 @@ class LogoutView(APIView):
             RefreshToken(request.data['refresh']).blacklist()
         except (KeyError, TokenError):
             pass
+        return Response(status=204)
+
+
+class ChangePasswordView(APIView):
+    """
+    Any logged-in role changes their own password (added 2026-12-12) — a
+    Cashier mid-game-day no longer has to wait for the Owner. Other devices'
+    refresh tokens are blacklisted; the caller may pass their own `refresh`
+    token to keep this session alive.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        request.user.set_password(serializer.validated_data['new_password'])
+        request.user.save(update_fields=['password'])
+        keep = request.data.get('refresh')
+        for token in OutstandingToken.objects.filter(user=request.user):
+            if keep and token.token == keep:
+                continue
+            BlacklistedToken.objects.get_or_create(token=token)
+        log_activity(request.user, ActivityLog.Action.PASSWORD_RESET, 'Changed their own password')
         return Response(status=204)
 
 
@@ -238,7 +265,9 @@ class PlayerViewSet(viewsets.ModelViewSet):
         if not request.data.get('account_code'):
             from gaming.services import _assign_next_account_code
 
-            player = _assign_next_account_code(request.data.get('display_name', ''))
+            player = _assign_next_account_code(
+                request.data.get('display_name', ''), creation_key=request.headers.get('Idempotency-Key'),
+            )
             log_activity(
                 request.user, ActivityLog.Action.PLAYER_CREATED, f'Registered player {player.display_name}',
                 player=player,
@@ -333,7 +362,9 @@ class PlayerBankAccountViewSet(viewsets.ModelViewSet):
             serializer.save()
 
 
-class AccountCodeViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
+class AccountCodeViewSet(
+    mixins.ListModelMixin, mixins.CreateModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet,
+):
     """
     The Account Code / DVA pool (Admin page, added 2026-09-25) — Owner or
     Accountant stage codes ahead of time; gaming.services._assign_next_account_code
@@ -350,6 +381,20 @@ class AccountCodeViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, viewset
     queryset = AccountCode.objects.all().order_by('-created_at')
     serializer_class = AccountCodeSerializer
     permission_classes = [IsOwnerOrAccountant]
+    http_method_names = ['get', 'post', 'patch', 'head', 'options']  # edit is PATCH-only
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context['paid_player_ids'] = paid_player_ids()
+        return context
+
+    def perform_update(self, serializer):
+        old = serializer.instance.code
+        code_row = serializer.save()
+        log_activity(
+            self.request.user, ActivityLog.Action.ACCOUNT_CODE_EDITED,
+            f'Edited account code {old}' + (f' (now {code_row.code})' if code_row.code != old else ''),
+        )
 
     def create(self, request, *args, **kwargs):
         # A single {"code": ..., "account_number": ..., "account_name": ...}

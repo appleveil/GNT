@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useGameDayStore } from '@/stores/gameDay'
@@ -7,6 +7,7 @@ import { useClubSettingsStore } from '@/stores/clubSettings'
 import { usePayoutRequestsStore } from '@/stores/payoutRequests'
 import { useCloseGameDay } from '@/composables/useCloseGameDay'
 import RowActionsMenu from '@/components/shared/RowActionsMenu.vue'
+import ChangePasswordModal from '@/components/shared/ChangePasswordModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -16,10 +17,27 @@ const clubSettings = useClubSettingsStore()
 const payoutRequests = usePayoutRequestsStore()
 const { openConfirm: onCloseGameDay } = useCloseGameDay()
 
+// Refetch shared state when the tab/window regains focus (2026-12-12), so a
+// setting or game-day change made on another device (e.g. the mobile app)
+// shows up without a full reload.
+function refreshShared() {
+  if (document.visibilityState !== 'visible') return
+  gameDay.fetchCurrent().catch(() => {})
+  clubSettings.fetchCurrent().catch(() => {})
+  if (auth.isOwner) payoutRequests.fetchPendingCount()
+}
+
 onMounted(() => {
   gameDay.fetchCurrent()
   clubSettings.fetchCurrent()
   if (auth.isOwner) payoutRequests.fetchPendingCount()
+  document.addEventListener('visibilitychange', refreshShared)
+  window.addEventListener('focus', refreshShared)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', refreshShared)
+  window.removeEventListener('focus', refreshShared)
 })
 
 // "Close Game-Day" lives here, next to the status pill it acts on — was a
@@ -146,6 +164,7 @@ function isChildActive(child) {
 // device). That's easy to mistake for "wrapping up the night," so a
 // still-open game-day gets one confirmation step first. Added 2026-09-22.
 const logoutConfirmOpen = ref(false)
+const changePasswordOpen = ref(false)
 function onLogoutClick() {
   if (gameDay.isOpen) logoutConfirmOpen.value = true
   else doLogout()
@@ -170,12 +189,14 @@ const cashierMenuItems = computed(() => {
   const items = []
   if (gameDay.isOpen && canCloseGameDay.value) items.push({ key: 'close-game-day', label: 'Close Game-Day' })
   items.push({ key: 'activity-log', label: 'Activity log' })
+  items.push({ key: 'change-password', label: 'Change password' })
   items.push({ key: 'logout', label: 'Log out' })
   return items
 })
 function onCashierMenuSelect(key) {
   if (key === 'close-game-day') onCloseGameDay()
   else if (key === 'activity-log') router.push('/activity')
+  else if (key === 'change-password') changePasswordOpen.value = true
   else if (key === 'logout') onLogoutClick()
 }
 </script>
@@ -210,6 +231,7 @@ function onCashierMenuSelect(key) {
           </RowActionsMenu>
           <div v-else class="user" :title="auth.user?.fullName">
             <div class="avatar">{{ initial }}</div>
+            <button class="logout" type="button" @click="changePasswordOpen = true">Change password</button>
             <button class="logout" type="button" @click="onLogoutClick">Log out</button>
           </div>
         </header>
@@ -247,6 +269,7 @@ function onCashierMenuSelect(key) {
     </div>
 
     <!-- Logout while a game-day is open — see onLogoutClick's own comment. -->
+    <ChangePasswordModal :open="changePasswordOpen" @close="changePasswordOpen = false" />
     <div v-if="logoutConfirmOpen" class="overlay" @click.self="onCancelLogout">
       <div class="dialog card">
         <div class="eyebrow">Log out with Game-Day #{{ gameDay.current?.number }} still open?</div>

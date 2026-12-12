@@ -5,7 +5,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Badge from '../components/Badge';
 import Page from '../components/Page';
 import Sheet from '../components/Sheet';
-import { Card, Field, MoneyInput, OutlineDangerButton, PrimaryButton, TextField } from '../components/ui';
+import { Banner, Card, Field, MoneyInput, OutlineDangerButton, PrimaryButton, SegmentedControl, TextField } from '../components/ui';
 import { api } from '../api/client';
 import { readApiError } from '../api/errors';
 import { useApi } from '../hooks/useApi';
@@ -33,6 +33,15 @@ export default function PlayersScreen() {
   const [saving, setSaving] = useState(false);
   const [limitError, setLimitError] = useState<string | null>(null);
 
+  // "Payment received" — a payment that arrived outside any game-day (game_day: null).
+  type Method = 'PAYMENT_CASH' | 'PAYMENT_TRANSFER' | 'PAYMENT_POS';
+  const [payFor, setPayFor] = useState<Player | null>(null);
+  const [payMethod, setPayMethod] = useState<Method>('PAYMENT_TRANSFER');
+  const [payAmount, setPayAmount] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+
   const dealIds = useMemo(() => new Set((deals.data ?? []).map((d) => d.player)), [deals.data]);
 
   const filtered = useMemo(() => {
@@ -47,6 +56,36 @@ export default function PlayersScreen() {
     setLimit(p.chips_limit != null ? String(Math.round(Number(p.chips_limit))) : '');
     setLimitError(null);
     setLimitFor(p);
+  }
+
+  function openPayment(p: Player) {
+    setSelected(null);
+    setPayMethod('PAYMENT_TRANSFER');
+    setPayAmount('');
+    setPayNotes('');
+    setPayError(null);
+    setPayFor(p);
+  }
+
+  async function savePayment() {
+    if (!payFor || paying || !(Number(payAmount) > 0)) return;
+    setPaying(true);
+    setPayError(null);
+    try {
+      await api.post('/transactions/', {
+        game_day: null,
+        player: payFor.id,
+        type: payMethod,
+        amount: String(Math.round(Number(payAmount))),
+        notes: payNotes,
+      });
+      setPayFor(null);
+      players.reload();
+    } catch (err) {
+      setPayError(readApiError(err, 'Could not record this payment.').message);
+    } finally {
+      setPaying(false);
+    }
   }
 
   async function saveLimit() {
@@ -136,6 +175,9 @@ export default function PlayersScreen() {
             >
               <Text style={styles.secondaryText}>Deal</Text>
             </Pressable>
+            <Pressable style={styles.secondary} onPress={() => openPayment(selected)}>
+              <Text style={styles.secondaryText}>Payment received</Text>
+            </Pressable>
             <OutlineDangerButton
               title={balance(selected) > 0 ? 'Payout' : 'Payout (nothing owed to this player)'}
               disabled={!(balance(selected) > 0)}
@@ -150,6 +192,39 @@ export default function PlayersScreen() {
             </Pressable>
           </View>
         ) : null}
+      </Sheet>
+
+      <Sheet
+        visible={payFor !== null}
+        title={payFor ? `${payFor.display_name} — payment received` : ''}
+        subtitle="Recorded outside a game-day — it appears in the Off-table ledger."
+        busy={paying}
+        onClose={() => setPayFor(null)}
+      >
+        <View style={{ gap: spacing.md }}>
+          <SegmentedControl<Method>
+            options={[
+              { label: 'Cash', value: 'PAYMENT_CASH' },
+              { label: 'Transfer', value: 'PAYMENT_TRANSFER' },
+              { label: 'POS', value: 'PAYMENT_POS' },
+            ]}
+            value={payMethod}
+            onChange={setPayMethod}
+          />
+          <Field label="Amount (₦)">
+            <MoneyInput
+              value={formatAmountForDisplay(payAmount)}
+              onChangeText={(v) => setPayAmount(parseAmountInput(v))}
+              placeholder="0"
+              keyboardType="number-pad"
+            />
+          </Field>
+          <Field label="Note (optional)">
+            <TextField value={payNotes} onChangeText={setPayNotes} />
+          </Field>
+          {payError ? <Banner tone="danger">{payError}</Banner> : null}
+          <PrimaryButton title="Record payment" onPress={savePayment} loading={paying} disabled={!(Number(payAmount) > 0)} />
+        </View>
       </Sheet>
 
       <Sheet

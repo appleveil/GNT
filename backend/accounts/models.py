@@ -2,6 +2,7 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import RegexValidator
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class StaffUser(AbstractUser):
@@ -127,6 +128,22 @@ class Player(models.Model):
     chips_limit = models.DecimalField(max_digits=14, decimal_places=0, null=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Idempotency key sent by the client with a "register new player" request
+    # (added 2026-12-12). A retried request — poor network, a double tap —
+    # carries the same key and gets the SAME player back instead of creating
+    # another one and consuming another AccountCode. Null for every older row.
+    creation_key = models.CharField(max_length=64, null=True, blank=True, unique=True, editable=False)
+
+    class Meta:
+        constraints = [
+            # Names are unique among ACTIVE players, case-insensitively (added
+            # 2026-12-12) — a deactivated duplicate doesn't block its name.
+            # Whitespace variants are normalised away at the app level
+            # (gaming.services.normalize_player_name).
+            models.UniqueConstraint(
+                Lower('display_name'), condition=models.Q(is_active=True), name='unique_active_player_name',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.account_code} ({self.display_name})'

@@ -129,6 +129,7 @@ const canSubmit = computed(() => {
   if (exceedsAvailable.value) return false
   if (config.value.needsCurrency && currency.value !== 'NGN' && !conversionRate.value) return false
   if (isTip.value && tipCategory.value === 'MASSEUSE' && !selectedMasseuseId.value) return false
+  if (isTip.value && tipCategory.value === 'OTHER' && !notes.value.trim()) return false
   return true
 })
 
@@ -285,7 +286,12 @@ const N = n => `₦${Number(n || 0).toLocaleString()}`
             <input v-model="tipCategory" type="radio" value="MASSEUSE" />
             Masseuse
           </label>
+          <label class="tip-category">
+            <input v-model="tipCategory" type="radio" value="OTHER" />
+            Others
+          </label>
         </div>
+        <p v-if="tipCategory === 'OTHER'" class="rate-hint">Say who received it in the note below.</p>
         <template v-if="tipCategory === 'MASSEUSE'">
           <div class="lbl">Received by</div>
           <select v-model="selectedMasseuseId" class="select">
@@ -298,7 +304,7 @@ const N = n => `₦${Number(n || 0).toLocaleString()}`
         </template>
       </template>
 
-      <div class="lbl">Notes <span class="opt">(optional)</span></div>
+      <div class="lbl">Notes <span v-if="!(isTip && tipCategory === 'OTHER')" class="opt">(optional)</span></div>
       <input v-model="notes" type="text" />
 
       <div v-if="config.physicalCount" class="notice">

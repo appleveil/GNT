@@ -375,7 +375,8 @@ function formatDate(iso) {
 
 onMounted(async () => {
   loadTables()
-  if (!clubSettings.current) await clubSettings.fetchCurrent().catch(() => {})
+  // Always refetch (2026-12-12): a switch flipped on mobile must show here.
+  await clubSettings.fetchCurrent().catch(() => {})
   if (clubSettings.current) {
     thresholdInput.value = clubSettings.current.payout_auto_approve_threshold
     minPlayerTimeInput.value = clubSettings.current.min_player_time_minutes

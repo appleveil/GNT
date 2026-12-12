@@ -410,26 +410,63 @@ def _validate_seat_number(game_day, seat_number, exclude_player=None):
         raise InvalidStateError(f'Seat {seat_number} is already taken.')
 
 
-def _assign_next_account_code(display_name):
+def normalize_player_name(name):
+    """Trim and collapse inner whitespace — "  Ada   Obi " and "Ada Obi" are the same name."""
+    return ' '.join((name or '').split())
+
+
+def player_name_taken(name, exclude_pk=None):
+    """True if an ACTIVE player already has this name (case-insensitive)."""
+    qs = Player.objects.filter(is_active=True, display_name__iexact=normalize_player_name(name))
+    if exclude_pk is not None:
+        qs = qs.exclude(pk=exclude_pk)
+    return qs.exists()
+
+
+def _assign_next_account_code(display_name, creation_key=None):
     """
     Creates a new Player, consuming the oldest available AccountCode row —
     added 2026-09-25, see AccountCode's own docstring. select_for_update
     inside its own atomic block so two Cashiers registering a new player at
     the same instant can never be handed the same code.
+
+    Revised 2026-12-12 (duplicate players): a request carrying a
+    `creation_key` that was already used returns THAT player and consumes
+    nothing (a retry after a dropped response); and player names must be
+    unique among active players. The name check runs after the code row is
+    locked, so concurrent registrations are serialized through it.
     """
+    display_name = normalize_player_name(display_name)
+    if not display_name:
+        raise InvalidStateError('A player needs a name.')
+    if creation_key:
+        existing = Player.objects.filter(creation_key=creation_key).first()
+        if existing is not None:
+            return existing
     with db_transaction.atomic():
         code_row = AccountCode.objects.select_for_update().filter(linked_player__isnull=True).first()
+        if creation_key:
+            existing = Player.objects.filter(creation_key=creation_key).first()
+            if existing is not None:
+                return existing
         if code_row is None:
             raise InvalidStateError(
                 'No available account codes — add more from the Admin page before registering a new player.'
             )
-        player = Player.objects.create(account_code=code_row.code, display_name=display_name)
+        if player_name_taken(display_name):
+            raise InvalidStateError(
+                f'A player named "{display_name}" already exists — search for them instead, '
+                'or add a nickname or initial to tell them apart.'
+            )
+        player = Player.objects.create(
+            account_code=code_row.code, display_name=display_name, creation_key=creation_key or None,
+        )
         code_row.linked_player = player
         code_row.save(update_fields=['linked_player'])
         return player
 
 
-def seat_player(game_day, operator, player=None, player_fields=None, seat_number=None):
+def seat_player(game_day, operator, player=None, player_fields=None, seat_number=None, creation_key=None):
     """
     The explicit "add a player for tonight" action — see CONCEPT.md's Buy-in
     flow. Either pass an existing `player`, or `player_fields` to create a new
@@ -477,7 +514,7 @@ def seat_player(game_day, operator, player=None, player_fields=None, seat_number
     if player is None:
         if not player_fields:
             raise ValueError('Either player or player_fields is required.')
-        player = _assign_next_account_code(player_fields['display_name'])
+        player = _assign_next_account_code(player_fields['display_name'], creation_key=creation_key)
 
     existing_seat = GameDayPlayer.objects.filter(game_day=game_day, player=player).first()
     if existing_seat is not None and existing_seat.left_at is not None:
@@ -913,13 +950,15 @@ def record_transaction(
                 f'(outstanding: ₦{outstanding:,}).'
             )
     if type == Transaction.Type.TIP:
-        if tip_category not in (Transaction.TipCategory.SERVICE_STAFF, Transaction.TipCategory.MASSEUSE):
-            raise InvalidStateError('A Tip must specify a category: Service staff or Masseuse.')
+        if tip_category not in Transaction.TipCategory.values:
+            raise InvalidStateError('A Tip must specify a category: Service staff, Masseuse or Others.')
         if tip_category == Transaction.TipCategory.MASSEUSE:
             if masseuse is None or not masseuse.is_active or masseuse.role != StaffMember.Role.MASSEUSE:
                 raise InvalidStateError('A Masseuse tip requires an active Masseuse recipient.')
         elif masseuse is not None:
-            raise InvalidStateError('A Service staff tip cannot have a Masseuse recipient.')
+            raise InvalidStateError('Only a Masseuse tip can have a Masseuse recipient.')
+        if tip_category == Transaction.TipCategory.OTHER and not (notes or '').strip():
+            raise InvalidStateError("A tip to 'Others' needs a note saying who received it.")
     elif tip_category is not None or masseuse is not None:
         raise InvalidStateError('tip_category/masseuse only apply to a Tip.')
 
@@ -1053,7 +1092,15 @@ def record_transaction(
                 f'by ₦{over_by:,} — recount before adding this.'
             )
     fm = None
-    if not _skip_pin_check and type in PHYSICAL_COUNT_TYPES:
+    # Off-day payment received (added 2026-12-12): an Owner recording cash that
+    # arrived outside any game-day has no table, no cashier count and no
+    # Floor Manager to witness it — the Owner IS the authority, so no PIN.
+    # The view restricts game_day=None manual payments to the Owner.
+    owner_off_day_payment = (
+        game_day is None and type == Transaction.Type.PAYMENT_CASH
+        and getattr(recorded_by, 'role', None) == StaffUser.Role.OWNER
+    )
+    if not _skip_pin_check and not owner_off_day_payment and type in PHYSICAL_COUNT_TYPES:
         # CHIPS_OUT/CHIPS_IN/TIP/RAKE's sign-off is Owner-configurable
         # (added 2026-09-23, ClubSettings.require_approval_*) —
         # PAYMENT_CASH has no entry here, so it keeps requiring the PIN

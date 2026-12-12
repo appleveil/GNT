@@ -2772,6 +2772,35 @@ SPA In − total SPA Out for the month (it was — verified against
   descriptions summarize each ledger's own scope per CONCEPT.md's four-
   ledgers section. `npm run build` clean.
 
+### Discard an empty game-day instead of closing it (2026-10-03)
+
+User request: a game-day with nothing in it shouldn't need the regular close
+checks, and shouldn't be saved at all. Rules confirmed with the user:
+seated players with no chips issued still count as empty; one player issued
+chips who returned exactly that amount, with no payment of any kind (SPA is
+not a payment), counts as empty; anyone can discard. Voided entries were not
+addressed by the user, so any void disqualifies (a void is audit trail) —
+flagged to the user.
+
+- [x] **Backend.** `selectors.game_day_is_discardable` (open game-day; no
+  entries, or one player's chips out == chips in with only their automatic
+  SPA/Player-balance pairs; no voids). `services.discard_empty_game_day`
+  locks the game-day row, re-checks under the lock, deletes its entries plus
+  the dateless PLAYER_BALANCE_OUT halves of any carried credit drawn, deletes
+  the game-day (seats/FX rates cascade; Activity log links SET_NULL), and logs
+  a new `DISCARD_GAME_DAY` action (migration `gaming.0033`, choices only).
+  `POST /game-days/{id}/discard/` (any authenticated role); close-preview
+  gains `can_discard`. `GameDayViewSet.get_object` now returns a plain
+  "no longer exists — may have been discarded on another device" 404.
+  16 new `DiscardEmptyGameDayTests`.
+- [x] **Frontend.** `useCloseGameDay.discard()`; `CloseGameDayModal` shows a
+  "Discard Game-Day #N?" branch ahead of every close check when
+  `can_discard`, no PIN; on a refusal it reloads the preview so the dialog
+  falls back to the normal close. Activity log filter gains the new action.
+  `npm run build` clean. Migration applied to test1; live-checked there
+  (opened #3, discarded it; existing #2 with real activity correctly not
+  discardable).
+
 ## 3. Design decisions
 
 - **Owner/Accountant/Platform-Admin frontend: same Vue app** as Cashier, with role-gated routes+nav (mirrors how Leyyow Affiliates admin is structured — one app, many roles) — not a separate app/build. Cashier's own stores/axios setup already generalize cleanly for this.

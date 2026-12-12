@@ -303,6 +303,34 @@ async function loadAccountCodes() {
   }
 }
 
+// Edit an account code (added 2026-12-12) — hidden once a payment has been
+// recorded against it (c.is_locked, enforced server-side too).
+const editingCodeId = ref(null)
+const editForm = ref({ code: '', account_number: '', account_name: '' })
+const editSaving = ref(false)
+const editError = ref('')
+
+function startEditCode(c) {
+  editingCodeId.value = c.id
+  editForm.value = { code: c.code, account_number: c.account_number, account_name: c.account_name }
+  editError.value = ''
+}
+
+async function saveEditCode(c) {
+  editSaving.value = true
+  editError.value = ''
+  try {
+    const { data } = await api.patch(`/account-codes/${c.id}/`, editForm.value)
+    Object.assign(c, data)
+    editingCodeId.value = null
+    toast.success('Account code updated.')
+  } catch (err) {
+    editError.value = readApiError(err, 'Could not update this code.').message
+  } finally {
+    editSaving.value = false
+  }
+}
+
 // Shared by the manual "+ Add row" form and a parsed file upload — both
 // funnel through here so a duplicate or missing field is caught the same
 // way either source. Checks against the already-loaded pool (accountCodes)
@@ -459,10 +487,24 @@ onMounted(() => {
       <template v-else>
         <p v-if="!accountCodes.length" class="muted">No codes added yet.</p>
         <div v-for="c in accountCodes" :key="c.id" class="row">
-          <div class="row-info">
+          <div v-if="editingCodeId === c.id" class="row-info">
+            <div class="edit-grid">
+              <input v-model="editForm.code" type="text" placeholder="Code" class="ff" />
+              <input v-model="editForm.account_number" type="text" inputmode="numeric" maxlength="10" placeholder="Account number" class="ff" />
+              <input v-model="editForm.account_name" type="text" placeholder="Account name" class="ff" />
+            </div>
+            <p v-if="editError" class="form-error">{{ editError }}</p>
+            <div class="edit-actions">
+              <button class="btn btn--secondary" type="button" :disabled="editSaving" @click="editingCodeId = null">Cancel</button>
+              <button class="btn btn--primary" type="button" :disabled="editSaving" @click="saveEditCode(c)">{{ editSaving ? 'Saving…' : 'Save' }}</button>
+            </div>
+          </div>
+          <div v-else class="row-info">
             <div class="row-name">{{ c.code }} <span class="row-sub">— {{ c.account_number }} &middot; {{ c.account_name }}</span></div>
             <div v-if="c.linked_player_name" class="row-sub">linked to {{ c.linked_player_name }}</div>
+            <div v-if="c.is_locked" class="row-sub">🔒 Payments recorded — can't be edited</div>
           </div>
+          <button v-if="editingCodeId !== c.id && !c.is_locked" class="link-btn" type="button" @click="startEditCode(c)">Edit</button>
           <span class="badge" :class="c.is_linked ? 'badge--closed' : 'badge--approved'">{{ c.is_linked ? 'linked' : 'available' }}</span>
         </div>
 
@@ -695,6 +737,8 @@ onMounted(() => {
 .row-name { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
 .row-sub { font-size: 11.5px; color: var(--text-tertiary); }
 .link-btn { border: none; background: none; font-size: 12px; font-weight: 700; color: var(--accent-text); cursor: pointer; padding: 0; white-space: nowrap; }
+.edit-grid { display: grid; grid-template-columns: 1fr 1.4fr 1.6fr; gap: 8px; }
+.edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .link-btn--muted { color: var(--text-tertiary); font-weight: 500; }
 
 .inline-form { display: flex; align-items: flex-start; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }

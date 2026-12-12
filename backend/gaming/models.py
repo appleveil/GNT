@@ -532,6 +532,9 @@ class Transaction(models.Model):
         """
         SERVICE_STAFF = 'SERVICE_STAFF', 'Service staff'
         MASSEUSE = 'MASSEUSE', 'Masseuse'
+        # Added 2026-12-12 — any other recipient; anonymous like SERVICE_STAFF,
+        # but a note saying who received it is required (record_transaction).
+        OTHER = 'OTHER', 'Others'
 
     class Channel(models.TextChoices):
         CASHIER = 'CASHIER', 'Cashier'
@@ -784,6 +787,7 @@ class ActivityLog(models.Model):
         PASSWORD_RESET = 'PASSWORD_RESET', 'Reset a password'
         PIN_RESET = 'PIN_RESET', 'Reset a PIN'
         ACCOUNT_CODES_ADDED = 'ACCOUNT_CODES_ADDED', 'Added account codes'
+        ACCOUNT_CODE_EDITED = 'ACCOUNT_CODE_EDITED', 'Edited an account code'
         PLAYER_CREATED = 'PLAYER_CREATED', 'Registered a player'
         LOGIN = 'LOGIN', 'Logged in'
 

@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import RowActionsMenu from '@/components/shared/RowActionsMenu.vue'
 import CreditLimitModal from '@/components/shared/CreditLimitModal.vue'
+import PaymentReceivedModal from '@/components/shared/PaymentReceivedModal.vue'
 
 // Player roster (Phase B, 2026-09-14) — GET /api/players/, IsAuthenticated.
 // PlayerSerializer's `balance` is the unmasked lifetime figure (Cashier's own
@@ -75,6 +76,7 @@ function actionsFor(player) {
   if (!auth.isOwner) return [{ key: 'ledger', label: 'View ledger' }]
   return [
     { key: 'deal', label: 'Deal' },
+    { key: 'payment', label: 'Payment received' },
     { key: 'credit-limit', label: 'Credit limit' },
     { key: 'ledger', label: 'View ledger' },
     { key: 'payout', label: 'Payout', disabled: !(Number(player.balance) > 0) },
@@ -82,12 +84,19 @@ function actionsFor(player) {
 }
 
 const creditLimitTarget = ref(null)
+const paymentTarget = ref(null)
 
 function onSelectAction(player, key) {
   if (key === 'deal') router.push(`/deals/${player.id}`)
   else if (key === 'credit-limit') creditLimitTarget.value = player
+  else if (key === 'payment') paymentTarget.value = player
   else if (key === 'ledger') router.push(`/roster/${player.id}/ledger`)
   else if (key === 'payout') router.push(`/roster/${player.id}/payout`)
+}
+
+function onPaymentSaved() {
+  paymentTarget.value = null
+  load()
 }
 
 function onCreditLimitSaved() {
@@ -129,6 +138,11 @@ const N = n => `₦${Number(n).toLocaleString()}`
         </span>
       </div>
     </div>
+
+    <PaymentReceivedModal
+      v-if="paymentTarget" :player="paymentTarget"
+      @close="paymentTarget = null" @saved="onPaymentSaved"
+    />
 
     <CreditLimitModal
       v-if="creditLimitTarget" :player="creditLimitTarget"

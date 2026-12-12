@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import status
 
 from lpc_backend.testing import APITestCase
@@ -393,3 +395,125 @@ class AccountCodeAPITests(APITestCase):
         response = self.client.get('/api/account-codes/available-count/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['count'], 1)
+
+
+class ChangePasswordTests(APITestCase):
+    """A logged-in user changing their OWN password (added 2026-12-12)."""
+
+    def setUp(self):
+        self.cashier = StaffUser.objects.create_user(username='cp_cashier', password='oldpass123', role=StaffUser.Role.CASHIER)
+        self.client.force_authenticate(self.cashier)
+
+    def test_changes_password_with_correct_current(self):
+        response = self.client.post(
+            '/api/auth/change-password/', {'current_password': 'oldpass123', 'new_password': 'brandNew-4821'},
+        )
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.cashier.refresh_from_db()
+        self.assertTrue(self.cashier.check_password('brandNew-4821'))
+
+    def test_wrong_current_password_rejected(self):
+        response = self.client.post(
+            '/api/auth/change-password/', {'current_password': 'nope', 'new_password': 'brandNew-4821'},
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.cashier.refresh_from_db()
+        self.assertTrue(self.cashier.check_password('oldpass123'))
+
+    def test_weak_or_unchanged_password_rejected(self):
+        for new in ('short', 'oldpass123'):
+            response = self.client.post(
+                '/api/auth/change-password/', {'current_password': 'oldpass123', 'new_password': new},
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, new)
+
+    def test_requires_login(self):
+        self.client.force_authenticate(None)
+        response = self.client.post(
+            '/api/auth/change-password/', {'current_password': 'oldpass123', 'new_password': 'brandNew-4821'},
+        )
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+class UniquePlayerNameTests(APITestCase):
+    """Player names are unique among active players; a retried create returns the same player (2026-12-12)."""
+
+    def setUp(self):
+        self.cashier = StaffUser.objects.create_user(username='un_cashier', password='x', role=StaffUser.Role.CASHIER)
+        for i in range(4):
+            AccountCode.objects.create(code=f'UN {i}', account_number=f'800000000{i}', account_name=f'UN {i}')
+        self.client.force_authenticate(self.cashier)
+
+    def test_duplicate_name_rejected_case_and_space_insensitive(self):
+        first = self.client.post('/api/players/', {'display_name': 'Ada Obi'})
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        second = self.client.post('/api/players/', {'display_name': '  ada   OBI '})
+        self.assertEqual(second.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Player.objects.count(), 1)
+        self.assertEqual(AccountCode.objects.filter(linked_player__isnull=True).count(), 3)  # no code wasted
+
+    def test_retry_with_same_idempotency_key_returns_same_player(self):
+        a = self.client.post('/api/players/', {'display_name': 'Ngozi'}, HTTP_IDEMPOTENCY_KEY='key-1')
+        b = self.client.post('/api/players/', {'display_name': 'Ngozi'}, HTTP_IDEMPOTENCY_KEY='key-1')
+        self.assertEqual(a.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(b.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(a.data['id'], b.data['id'])
+        self.assertEqual(Player.objects.count(), 1)
+        self.assertEqual(AccountCode.objects.filter(linked_player__isnull=True).count(), 3)
+
+    def test_deactivated_player_does_not_block_the_name(self):
+        Player.objects.create(account_code='OLD 1', display_name='Chidi', is_active=False)
+        response = self.client.post('/api/players/', {'display_name': 'Chidi'})
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_rename_to_an_existing_name_rejected(self):
+        Player.objects.create(account_code='R 1', display_name='Femi')
+        other = Player.objects.create(account_code='R 2', display_name='Tunde')
+        response = self.client.patch(f'/api/players/{other.id}/', {'display_name': 'femi'})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class AccountCodeEditTests(APITestCase):
+    """Editing an account code, locked once a payment exists for its player (added 2026-12-12)."""
+
+    def setUp(self):
+        self.owner = StaffUser.objects.create_user(username='ace_owner', password='x', role=StaffUser.Role.OWNER)
+        self.cashier = StaffUser.objects.create_user(username='ace_cashier', password='x', role=StaffUser.Role.CASHIER)
+        self.free = AccountCode.objects.create(code='E 1', account_number='7000000001', account_name='E 1 DVA')
+        self.player = Player.objects.create(account_code='E 2', display_name='Linked Eve')
+        self.linked = AccountCode.objects.create(
+            code='E 2', account_number='7000000002', account_name='E 2 DVA', linked_player=self.player,
+        )
+        self.client.force_authenticate(self.owner)
+
+    def test_unlinked_code_can_be_edited(self):
+        response = self.client.patch(f'/api/account-codes/{self.free.id}/', {'code': 'E 1B', 'account_name': 'New'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.free.refresh_from_db()
+        self.assertEqual((self.free.code, self.free.account_name), ('E 1B', 'New'))
+
+    def test_editing_a_linked_code_updates_the_players_copy(self):
+        response = self.client.patch(f'/api/account-codes/{self.linked.id}/', {'code': 'E 2B'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.player.refresh_from_db()
+        self.assertEqual(self.player.account_code, 'E 2B')
+
+    def test_code_with_a_recorded_payment_is_locked(self):
+        from gaming.models import Transaction
+
+        Transaction.objects.create(
+            player=self.player, type=Transaction.Type.PAYMENT_TRANSFER, amount=Decimal(1000),
+            channel=Transaction.Channel.TRANSFER_DVA, recorded_by=None,
+        )
+        listing = self.client.get('/api/account-codes/')
+        row = next(r for r in listing.data if r['id'] == self.linked.id)
+        self.assertTrue(row['is_locked'])
+        response = self.client.patch(f'/api/account-codes/{self.linked.id}/', {'account_name': 'Changed'})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.linked.refresh_from_db()
+        self.assertEqual(self.linked.account_name, 'E 2 DVA')
+
+    def test_cashier_cannot_edit(self):
+        self.client.force_authenticate(self.cashier)
+        response = self.client.patch(f'/api/account-codes/{self.free.id}/', {'account_name': 'Nope'})
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

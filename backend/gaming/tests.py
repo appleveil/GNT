@@ -1970,6 +1970,58 @@ class TipCategoryTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertIsNone(response.data['masseuse'])
 
+    def test_others_tip_needs_a_note_and_no_recipient(self):
+        with self.assertRaises(InvalidStateError):
+            self._tip(tip_category=Transaction.TipCategory.OTHER)
+        with self.assertRaises(InvalidStateError):
+            self._tip(tip_category=Transaction.TipCategory.OTHER, notes='   ')
+        with self.assertRaises(InvalidStateError):
+            self._tip(tip_category=Transaction.TipCategory.OTHER, notes='Security', masseuse=self.person)
+        txn = self._tip(tip_category=Transaction.TipCategory.OTHER, notes='Security guard')
+        self.assertEqual(txn.tip_category, Transaction.TipCategory.OTHER)
+        self.assertIsNone(txn.masseuse)
+
+
+class OffDayPaymentReceivedTests(APITestCase):
+    """"Payment received" (added 2026-12-12) — a manual payment recorded outside any game-day."""
+
+    def setUp(self):
+        self.owner = StaffUser.objects.create_user(username='offday_owner', password='x', role=StaffUser.Role.OWNER)
+        self.cashier = StaffUser.objects.create_user(username='offday_cashier', password='x', role=StaffUser.Role.CASHIER)
+        self.player = Player.objects.create(account_code='WWI 900', display_name='Off Day Player')
+        game_day = GameDay.objects.create(number=90, started_at=timezone.now(), opened_by=self.owner)
+        Transaction.objects.create(
+            game_day=game_day, player=self.player, type=Transaction.Type.CHIPS_OUT, amount=Decimal(50000),
+            channel=Transaction.Channel.CASHIER, recorded_by=self.cashier,
+        )
+        game_day.status = GameDay.Status.CLOSED
+        game_day.save(update_fields=['status'])
+
+    def _post(self, type_='PAYMENT_CASH', amount='20000'):
+        return self.client.post(
+            '/api/transactions/', {'type': type_, 'amount': amount, 'player': self.player.id, 'game_day': None},
+            format='json',
+        )
+
+    def test_owner_records_off_day_cash_without_a_floor_manager_pin(self):
+        self.client.force_authenticate(self.owner)
+        response = self._post()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        txn = Transaction.objects.get(pk=response.data['id'])
+        self.assertIsNone(txn.game_day_id)
+        self.assertIsNone(txn.floor_manager_id)
+        self.assertEqual(selectors.player_balance(self.player), Decimal(-30000))
+
+    def test_owner_records_off_day_transfer_and_pos(self):
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self._post('PAYMENT_TRANSFER', '10000').status_code, status.HTTP_201_CREATED)
+        self.assertEqual(self._post('PAYMENT_POS', '10000').status_code, status.HTTP_201_CREATED)
+
+    def test_cashier_cannot_record_an_off_day_payment(self):
+        self.client.force_authenticate(self.cashier)
+        for type_ in ('PAYMENT_CASH', 'PAYMENT_TRANSFER', 'PAYMENT_POS'):
+            self.assertEqual(self._post(type_).status_code, status.HTTP_403_FORBIDDEN, type_)
+
 
 class DealTransferTests(APITestCase):
     """

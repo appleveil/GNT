@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import ChangePasswordSheet from './ChangePasswordSheet';
 import { colors, radii, spacing } from '../theme/tokens';
 
 /**
@@ -27,6 +28,7 @@ export default function AccountMenu({
   onLogout: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const insets = useSafeAreaInsets();
 
   function choose(fn: () => void) {
@@ -61,12 +63,16 @@ export default function AccountMenu({
             <Pressable style={[styles.item, styles.itemBorder]} onPress={() => choose(onSettings)}>
               <Text style={styles.itemText}>Settings</Text>
             </Pressable>
+            <Pressable style={[styles.item, styles.itemBorder]} onPress={() => choose(() => setChangingPassword(true))}>
+              <Text style={styles.itemText}>Change password</Text>
+            </Pressable>
             <Pressable style={[styles.item, styles.itemBorder]} onPress={() => choose(onLogout)}>
               <Text style={[styles.itemText, { color: colors.dangerText }]}>Log out</Text>
             </Pressable>
           </View>
         </Pressable>
       </Modal>
+      <ChangePasswordSheet visible={changingPassword} onClose={() => setChangingPassword(false)} />
     </>
   );
 }

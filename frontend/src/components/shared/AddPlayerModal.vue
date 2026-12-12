@@ -39,6 +39,12 @@ const toast = useToast()
 // changes away from 'new' in that mode.
 const mode = ref(props.newOnly ? 'new' : 'existing')
 const submitting = ref(false)
+// Idempotency key for "register a new player" (added 2026-12-12): one key per
+// form attempt, resent unchanged on every retry, so a dropped response or a
+// double tap returns the SAME player instead of registering another one. A
+// fresh key is minted only once a player has really been created.
+let creationKey = crypto.randomUUID()
+const newKeyHeaders = () => ({ headers: { 'Idempotency-Key': creationKey } })
 const error = ref('')
 
 // New player — the "Account code" text field is gone (2026-09-25): a new
@@ -188,7 +194,8 @@ async function onSubmitNew() {
       const { data: seated } = await api.post(`/game-days/${gameDay.current.id}/players/`, {
         display_name: displayName.value,
         seat_number: props.seatNumber,
-      })
+      }, newKeyHeaders())
+      creationKey = crypto.randomUUID()
       await saveBankAccount(seated.id)
       emit('added', seated.id)
       emit('close')
@@ -196,7 +203,8 @@ async function onSubmitNew() {
       // "+ New Player" (2026-10-02) — registers only, no seat; see the
       // comment on `seatNumber` above. The account code is auto-assigned
       // server-side (accounts.PlayerViewSet.create).
-      const { data: player } = await api.post('/players/', { display_name: displayName.value })
+      const { data: player } = await api.post('/players/', { display_name: displayName.value }, newKeyHeaders())
+      creationKey = crypto.randomUUID()
       await saveBankAccount(player.id)
       toast.success(`${displayName.value} was added — seat them from an empty seat.`)
       emit('added', player.id)
@@ -211,6 +219,7 @@ async function onSubmitNew() {
       // rather than showing this in the same red error state as a
       // validation failure.
       toast.success(`${displayName.value} was registered but the table is full — seat them once a spot opens up.`)
+      creationKey = crypto.randomUUID()
       displayName.value = ''
       bank.value = { bank_name: '', bank_code: '', account_number: '', account_name: '' }
       loadCodeAvailability() // that registration just consumed a code — refresh the count
