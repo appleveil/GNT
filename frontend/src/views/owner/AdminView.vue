@@ -45,14 +45,14 @@ const {
   touch: touchStaff, touchAll: touchAllStaff, applyServerErrors: applyStaffServerErrors, reset: resetStaffValidation,
 } = useFormValidation({
   username: { value: newStaffUsername, rules: [required('A username is required.')] },
-  password: { value: newStaffPassword, rules: [required('A password is required.'), minLength(8)] },
+  password: { value: newStaffPassword, rules: [required('A password or PIN is required.')] },
 })
 
 const {
   touched: resetTouched, errors: resetErrors, isValid: resetIsValid, formError: resetFormError,
   touch: touchResetPassword, touchAll: touchAllReset, applyServerErrors: applyResetServerErrors, reset: resetResetValidation,
 } = useFormValidation({
-  password: { value: resetPassword, rules: [required('A password is required.'), minLength(8)] },
+  password: { value: resetPassword, rules: [required('A password or PIN is required.')] },
 })
 
 async function loadStaff() {
@@ -81,6 +81,16 @@ async function onCreateStaff() {
     applyStaffServerErrors(err)
   } finally {
     staffCreating.value = false
+  }
+}
+
+async function onUnlock(user) {
+  try {
+    await api.post(`/staff-users/${user.id}/unlock/`)
+    user.is_locked = false
+    toast.success(`${user.username} can log in again.`)
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not unlock that account.').message)
   }
 }
 
@@ -570,16 +580,19 @@ onMounted(() => {
         <div v-for="u in staff" :key="u.id" class="row">
           <div class="row-info">
             <div class="row-name">{{ u.first_name || u.username }} {{ u.last_name }}</div>
-            <div class="row-sub">{{ u.username }} &middot; {{ u.role }}</div>
+            <div class="row-sub">
+              {{ u.username }} &middot; {{ u.role }}<template v-if="u.is_locked"> &middot; locked</template><template v-else-if="u.must_set_pin"> &middot; hasn't set a PIN yet</template>
+            </div>
           </div>
           <span class="badge" :class="u.is_active ? 'badge--approved' : 'badge--closed'">{{ u.is_active ? 'active' : 'inactive' }}</span>
           <button class="link-btn" type="button" @click="onToggleStaffActive(u)">{{ u.is_active ? 'Deactivate' : 'Activate' }}</button>
-          <button class="link-btn" type="button" @click="onStartReset(u)">Reset password</button>
+          <button v-if="u.is_locked" class="link-btn" type="button" @click="onUnlock(u)">Unlock</button>
+          <button class="link-btn" type="button" @click="onStartReset(u)">{{ u.role === 'CASHIER' ? 'Reset PIN' : 'Reset password' }}</button>
         </div>
         <div v-if="resetTargetId" class="inline-form">
           <div class="field">
             <input
-              v-model="resetPassword" type="password" placeholder="New password (min 8 chars)" class="inline-input"
+              v-model="resetPassword" type="password" placeholder="New password (cashiers: 4-6 digit PIN)" class="inline-input"
               :class="{ 'input--invalid': resetTouched.password && resetErrors.password }"
               @blur="touchResetPassword('password')"
             />
@@ -611,7 +624,7 @@ onMounted(() => {
           </select>
           <div class="field">
             <input
-              v-model="newStaff.password" type="password" placeholder="Password" class="ff"
+              v-model="newStaff.password" type="password" :placeholder="newStaff.role === 'CASHIER' ? 'PIN (4-6 digits)' : 'Password (min 8 chars)'" :inputmode="newStaff.role === 'CASHIER' ? 'numeric' : 'text'" class="ff"
               :class="{ 'input--invalid': staffTouched.password && staffErrors.password }"
               @blur="touchStaff('password')"
             />

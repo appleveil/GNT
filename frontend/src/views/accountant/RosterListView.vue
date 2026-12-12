@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import api from '@/api/axios'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
+import { usePlainConfirm } from '@/composables/usePlainConfirm'
+import { readApiError } from '@/utils/apiError'
 import RowActionsMenu from '@/components/shared/RowActionsMenu.vue'
 import CreditLimitModal from '@/components/shared/CreditLimitModal.vue'
 import PaymentReceivedModal from '@/components/shared/PaymentReceivedModal.vue'
@@ -68,13 +70,14 @@ const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return players.value
   return players.value.filter(
-    p => p.account_code.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q),
+    p => (p.account_codes || [p.account_code]).some(c => c.toLowerCase().includes(q)) || p.display_name.toLowerCase().includes(q),
   )
 })
 
 function actionsFor(player) {
-  if (!auth.isOwner) return [{ key: 'ledger', label: 'View ledger' }]
+  if (!auth.isOwner) return [{ key: 'link-code', label: 'Link another code' }, { key: 'ledger', label: 'View ledger' }]
   return [
+    { key: 'link-code', label: 'Link another code' },
     { key: 'deal', label: 'Deal' },
     { key: 'payment', label: 'Payment received' },
     { key: 'credit-limit', label: 'Credit limit' },
@@ -90,8 +93,28 @@ function onSelectAction(player, key) {
   if (key === 'deal') router.push(`/deals/${player.id}`)
   else if (key === 'credit-limit') creditLimitTarget.value = player
   else if (key === 'payment') paymentTarget.value = player
+  else if (key === 'link-code') onLinkCode(player)
   else if (key === 'ledger') router.push(`/roster/${player.id}/ledger`)
   else if (key === 'payout') router.push(`/roster/${player.id}/payout`)
+}
+
+// A player can hold several account codes (added 2026-12-12). Takes the next
+// free code from the pool — it can't be given back, so confirm first.
+const { plainConfirm } = usePlainConfirm()
+function onLinkCode(player) {
+  plainConfirm({
+    title: `Link another account code to ${player.display_name}?`,
+    subtitle: 'Uses the next free code from the pool. It stays with this player.',
+    onSubmit: async () => {
+      try {
+        const { data } = await api.post(`/players/${player.id}/link-account-code/`)
+        toast.success(`Linked ${data.account_codes[data.account_codes.length - 1]}.`)
+        load()
+      } catch (err) {
+        throw new Error(readApiError(err, 'Could not link a code.').message)
+      }
+    },
+  })
 }
 
 function onPaymentSaved() {
@@ -124,7 +147,7 @@ const N = n => `₦${Number(n).toLocaleString()}`
         <span>Code/DVA</span><span>Name</span><span>Balance</span><span>Credit limit</span><span></span>
       </div>
       <div v-for="p in filtered" :key="p.id" class="t-row">
-        <span class="mono">{{ p.account_code }}</span>
+        <span class="mono">{{ p.account_code }}<span v-if="p.account_codes?.length > 1" class="more-codes" :title="p.account_codes.join(', ')"> +{{ p.account_codes.length - 1 }}</span></span>
         <span>
           {{ p.display_name }}
           <span v-if="!p.is_active" class="badge badge--closed inactive-badge">inactive</span>
@@ -186,6 +209,7 @@ const N = n => `₦${Number(n).toLocaleString()}`
 .t-row { height: var(--control-row-max); border-bottom: 1px solid var(--border); font-size: 13.5px; color: var(--text-primary); }
 .t-row:last-child { border-bottom: none; border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .mono { font-family: var(--font-mono); color: var(--text-secondary); }
+.more-codes { font-size: 11px; color: var(--accent-text); cursor: help; }
 .money--pos { color: var(--success-text); }
 .money--neg { color: var(--danger-text); }
 .inactive-badge { margin-left: 8px; }

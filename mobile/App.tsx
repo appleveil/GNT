@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { AuthProvider } from './src/auth/AuthContext';
 import AppNavigator from './src/navigation/AppNavigator';
+import NetworkIndicator from './src/components/NetworkIndicator';
 import { colors } from './src/theme/tokens';
 
 const navTheme = {
@@ -25,6 +26,7 @@ export default function App() {
         <NavigationContainer theme={navTheme}>
           <StatusBar style="dark" />
           <AppNavigator />
+          <NetworkIndicator />
         </NavigationContainer>
       </AuthProvider>
     </SafeAreaProvider>

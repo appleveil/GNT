@@ -13,6 +13,7 @@ from . import selectors, services
 from .activity import log_activity
 from .exceptions import AuthorizationError, InvalidStateError, TableFullError
 from .models import (
+    ClubBankAccount,
     ActivityLog,
     ClubSettings,
     ConversionRate,
@@ -2021,6 +2022,84 @@ class OffDayPaymentReceivedTests(APITestCase):
         self.client.force_authenticate(self.cashier)
         for type_ in ('PAYMENT_CASH', 'PAYMENT_TRANSFER', 'PAYMENT_POS'):
             self.assertEqual(self._post(type_).status_code, status.HTTP_403_FORBIDDEN, type_)
+
+
+class ClubBankAccountTests(APITestCase):
+    """Club receiving banks for Transfer/POS payments (added 2026-12-12)."""
+
+    def setUp(self):
+        self.owner = StaffUser.objects.create_user(username='cba_owner', password='x', role=StaffUser.Role.OWNER)
+        self.cashier = StaffUser.objects.create_user(username='cba_cashier', password='x', role=StaffUser.Role.CASHIER)
+        self.player = Player.objects.create(account_code='WWI 901', display_name='Bank Player')
+        self.transfer_bank = ClubBankAccount.objects.create(
+            bank_name='Access', bank_code='044', account_number='0123456789', account_name='LPC', for_transfer=True,
+        )
+        self.pos_bank = ClubBankAccount.objects.create(
+            bank_name='Zenith', bank_code='057', account_number='2222222222', account_name='LPC', for_transfer=False, for_pos=True,
+        )
+
+    def _post(self, type_, bank=None):
+        body = {'type': type_, 'amount': '5000', 'player': self.player.id, 'game_day': None}
+        if bank is not None:
+            body['received_into'] = bank.id
+        return self.client.post('/api/transactions/', body, format='json')
+
+    def test_bank_required_once_accounts_exist(self):
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self._post('PAYMENT_TRANSFER').status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self._post('PAYMENT_POS').status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_records_with_matching_bank(self):
+        self.client.force_authenticate(self.owner)
+        response = self._post('PAYMENT_TRANSFER', self.transfer_bank)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(response.data['received_into'], self.transfer_bank.id)
+        self.assertEqual(self._post('PAYMENT_POS', self.pos_bank).status_code, status.HTTP_201_CREATED)
+
+    def test_bank_must_match_method(self):
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self._post('PAYMENT_POS', self.transfer_bank).status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self._post('PAYMENT_TRANSFER', self.pos_bank).status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_bank_rejected_on_cash(self):
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self._post('PAYMENT_CASH', self.transfer_bank).status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_no_accounts_configured_keeps_old_behaviour(self):
+        ClubBankAccount.objects.all().delete()
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self._post('PAYMENT_TRANSFER').status_code, status.HTTP_201_CREATED)
+
+    def test_only_owner_manages_and_cashier_sees_active_only(self):
+        self.client.force_authenticate(self.cashier)
+        self.assertEqual(self.client.post('/api/club-bank-accounts/', {}, format='json').status_code, 403)
+        self.pos_bank.is_active = False
+        self.pos_bank.save()
+        listing = self.client.get('/api/club-bank-accounts/')
+        rows = listing.data['results'] if isinstance(listing.data, dict) else listing.data
+        self.assertEqual([r['id'] for r in rows], [self.transfer_bank.id])
+
+    def test_owner_creates_and_delete_deactivates_when_used(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post('/api/club-bank-accounts/', {
+            'bank_name': 'GTB', 'bank_code': '058', 'account_number': '3333333333', 'account_name': 'LPC',
+            'for_transfer': True, 'for_pos': True,
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(self._post('PAYMENT_TRANSFER', self.transfer_bank).status_code, 201)
+        self.assertEqual(self.client.delete(f'/api/club-bank-accounts/{self.transfer_bank.id}/').status_code, 204)
+        self.transfer_bank.refresh_from_db()
+        self.assertFalse(self.transfer_bank.is_active)
+        self.assertEqual(self.client.delete(f'/api/club-bank-accounts/{response.data["id"]}/').status_code, 204)
+        self.assertFalse(ClubBankAccount.objects.filter(pk=response.data['id']).exists())
+
+    def test_must_pick_at_least_one_method(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post('/api/club-bank-accounts/', {
+            'bank_name': 'GTB', 'bank_code': '058', 'account_number': '3333333333', 'account_name': 'LPC',
+            'for_transfer': False, 'for_pos': False,
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
 
 class DealTransferTests(APITestCase):

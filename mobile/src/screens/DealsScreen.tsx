@@ -64,12 +64,12 @@ export default function DealsScreen() {
     const q = search.trim().toLowerCase();
     const active = (players.data ?? []).filter((p) => dealByPlayer.has(p.id));
     if (!q) return active;
-    return active.filter((p) => p.display_name.toLowerCase().includes(q) || p.account_code.toLowerCase().includes(q));
+    return active.filter((p) => p.display_name.toLowerCase().includes(q) || (p.account_codes ?? [p.account_code]).some((c) => c.toLowerCase().includes(q)));
   }, [players.data, dealByPlayer, search]);
 
   const candidates = useMemo(() => {
     const q = pickSearch.trim().toLowerCase();
-    return (players.data ?? []).filter((p) => !q || p.display_name.toLowerCase().includes(q) || p.account_code.toLowerCase().includes(q));
+    return (players.data ?? []).filter((p) => !q || p.display_name.toLowerCase().includes(q) || (p.account_codes ?? [p.account_code]).some((c) => c.toLowerCase().includes(q)));
   }, [players.data, pickSearch]);
 
   function choosePlayer(id: number) {

@@ -17,12 +17,15 @@ export const useGameDayStore = defineStore('gameDay', () => {
 
   const isOpen = computed(() => !!current.value)
 
-  async function fetchCurrent() {
-    loading.value = true
+  // `silent` (background poll, 2026-12-12): no loading flag, no activity bar, no error toast —
+  // the last known game-day stays on screen if a poll fails on a bad connection.
+  async function fetchCurrent({ silent = false } = {}) {
+    if (!silent) loading.value = true
     try {
-      const { data } = await api.get('/game-days/current/')
+      const { data } = await api.get('/game-days/current/', { silent })
       current.value = data
     } catch (err) {
+      if (silent) return
       // Found live 2026-09-14: this had no catch at all, so a failed call
       // here silently left `current` as null — indistinguishable from "no
       // game-day is actually open" to whoever's looking at the screen. A
@@ -33,7 +36,7 @@ export const useGameDayStore = defineStore('gameDay', () => {
       toast.error('Could not check whether a game-day is open — try refreshing.')
       throw err
     } finally {
-      loading.value = false
+      if (!silent) loading.value = false
     }
   }
 

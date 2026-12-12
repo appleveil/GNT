@@ -33,6 +33,14 @@ class StaffUser(AbstractUser):
     # Mirrors FloorManager.pin_hash. See CONCEPT.md's "Open Game-Day flow."
     pin_hash = models.CharField(max_length=128, blank=True)
 
+    # Cashier login credential is a 4-6 digit PIN (added 2026-12-12) stored as the
+    # normal password hash. Existing cashiers got must_set_pin=True and are sent
+    # to a "Set your PIN" screen at next login (see accounts/0012).
+    must_set_pin = models.BooleanField(default=False)
+    # Short PINs are guessable, so login locks after repeated failures.
+    failed_logins = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
     def set_pin(self, raw_pin: str) -> None:
         self.pin_hash = make_password(raw_pin)
 
@@ -185,8 +193,10 @@ class AccountCode(models.Model):
         validators=[RegexValidator(r'^\d{10}$', 'Must be exactly 10 digits.')],
     )
     account_name = models.CharField(max_length=150)
-    linked_player = models.OneToOneField(
-        Player, on_delete=models.PROTECT, null=True, blank=True, related_name='account_code_entry',
+    # A player can hold several codes (changed from one-to-one 2026-12-12); Player.account_code
+    # stays the primary one shown in lists. Each code still belongs to at most one player.
+    linked_player = models.ForeignKey(
+        Player, on_delete=models.PROTECT, null=True, blank=True, related_name='account_codes',
     )
     created_by = models.ForeignKey(
         StaffUser, on_delete=models.PROTECT, null=True, blank=True, related_name='account_codes_added',

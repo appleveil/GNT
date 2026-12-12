@@ -7,6 +7,7 @@ import { useClubSettingsStore } from '@/stores/clubSettings'
 import { usePayoutRequestsStore } from '@/stores/payoutRequests'
 import { useCloseGameDay } from '@/composables/useCloseGameDay'
 import RowActionsMenu from '@/components/shared/RowActionsMenu.vue'
+import { useNetworkActivity } from '@/composables/useNetworkActivity'
 import ChangePasswordModal from '@/components/shared/ChangePasswordModal.vue'
 
 const route = useRoute()
@@ -16,6 +17,7 @@ const gameDay = useGameDayStore()
 const clubSettings = useClubSettingsStore()
 const payoutRequests = usePayoutRequestsStore()
 const { openConfirm: onCloseGameDay } = useCloseGameDay()
+const { busy: networkBusy, slow: networkSlow } = useNetworkActivity()
 
 // Refetch shared state when the tab/window regains focus (2026-12-12), so a
 // setting or game-day change made on another device (e.g. the mobile app)
@@ -27,7 +29,31 @@ function refreshShared() {
   if (auth.isOwner) payoutRequests.fetchPendingCount()
 }
 
+// Light background poll so a game-day opened/closed on another device shows up
+// (2026-12-12). Silent: no spinner/toast, and it pauses while the tab is hidden.
+const POLL_MS = 15000
+let pollTimer = null
+
+// Warm every page chunk once the browser is idle, so moving between screens on a
+// slow connection doesn't wait on a download (2026-12-12).
+function prefetchRoutes() {
+  const idle = window.requestIdleCallback || (fn => setTimeout(fn, 2000))
+  idle(() => {
+    for (const r of router.getRoutes()) {
+      const comp = r.components?.default
+      if (typeof comp === 'function' && !comp.__prefetched) {
+        comp.__prefetched = true
+        comp().catch(() => {})
+      }
+    }
+  })
+}
+
 onMounted(() => {
+  prefetchRoutes()
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') gameDay.fetchCurrent({ silent: true })
+  }, POLL_MS)
   gameDay.fetchCurrent()
   clubSettings.fetchCurrent()
   if (auth.isOwner) payoutRequests.fetchPendingCount()
@@ -36,6 +62,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearInterval(pollTimer)
   document.removeEventListener('visibilitychange', refreshShared)
   window.removeEventListener('focus', refreshShared)
 })
@@ -205,6 +232,8 @@ function onCashierMenuSelect(key) {
   <div class="stage">
     <div class="canvas">
       <div class="shell">
+        <div v-if="networkBusy" class="net-bar" role="progressbar" aria-label="Loading"><span /></div>
+        <div v-if="networkSlow" class="net-slow">Slow connection — still working…</div>
         <header class="topbar">
           <div class="brand">{{ brand }}</div>
           <div class="spacer" />
@@ -269,7 +298,10 @@ function onCashierMenuSelect(key) {
     </div>
 
     <!-- Logout while a game-day is open — see onLogoutClick's own comment. -->
-    <ChangePasswordModal :open="changePasswordOpen" @close="changePasswordOpen = false" />
+    <ChangePasswordModal
+      :open="changePasswordOpen || auth.mustSetPin" :forced="auth.mustSetPin"
+      @close="changePasswordOpen = false" @changed="auth.setMustSetPin(false)"
+    />
     <div v-if="logoutConfirmOpen" class="overlay" @click.self="onCancelLogout">
       <div class="dialog card">
         <div class="eyebrow">Log out with Game-Day #{{ gameDay.current?.number }} still open?</div>
@@ -323,7 +355,12 @@ function onCashierMenuSelect(key) {
   background: var(--bg);
   display: flex;
 }
+.net-bar { position: absolute; top: 0; left: 0; right: 0; height: 3px; overflow: hidden; z-index: 60; background: transparent; }
+.net-bar span { display: block; height: 100%; width: 40%; background: var(--accent, #2563eb); border-radius: 2px; animation: net-slide 1.1s ease-in-out infinite; }
+@keyframes net-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+.net-slow { background: #fff6e0; color: #7a5a00; font-size: 12px; text-align: center; padding: 4px 8px; }
 .shell {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;

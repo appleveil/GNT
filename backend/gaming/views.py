@@ -14,8 +14,9 @@ from accounts.permissions import IsCashierOrOwner, IsFloorManagerOrOwner, IsOwne
 from . import selectors, services
 from .activity import log_activity
 from .exceptions import TableFullError
-from .models import ActivityLog, ClubSettings, ConversionRate, Game, GameDay, ProfitSplitArrangement, Table, Transaction
+from .models import ActivityLog, ClubBankAccount, ClubSettings, ConversionRate, Game, GameDay, ProfitSplitArrangement, Table, Transaction
 from .serializers import (
+    ClubBankAccountSerializer,
     ClubSettingsSerializer,
     CloseGameDaySerializer,
     ConversionRateSerializer,
@@ -401,6 +402,51 @@ class ClubSettingsView(APIView):
         return Response(serializer.data)
 
 
+class ClubBankAccountViewSet(viewsets.ModelViewSet):
+    """
+    The club's own receiving bank accounts (added 2026-12-12). Read: any
+    signed-in staff (the Cashier picks one when recording a Transfer/POS
+    payment; inactive ones are hidden from non-Owners). Write: Owner only —
+    the web/mobile form resolves the account name through Paystack first,
+    same as a player's bank account. Never hard-deleted once used: deleting
+    an account that has payments recorded against it deactivates it instead.
+    """
+
+    serializer_class = ClubBankAccountSerializer
+
+    def get_queryset(self):
+        qs = ClubBankAccount.objects.all()
+        if getattr(self.request.user, 'role', None) != StaffUser.Role.OWNER:
+            qs = qs.filter(is_active=True)
+        return qs
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [IsOwner()]
+
+    def _log(self, verb, account):
+        log_activity(
+            self.request.user, ActivityLog.Action.CLUB_BANK_ACCOUNT_CHANGED,
+            f'{verb} club bank account {account.bank_name} {account.account_number}',
+        )
+
+    def perform_create(self, serializer):
+        self._log('Added', serializer.save())
+
+    def perform_update(self, serializer):
+        self._log('Updated', serializer.save())
+
+    def perform_destroy(self, instance):
+        if instance.payments.exists():
+            instance.is_active = False
+            instance.save(update_fields=['is_active'])
+            self._log('Deactivated', instance)
+        else:
+            self._log('Removed', instance)
+            instance.delete()
+
+
 class ConversionRateViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = ConversionRate.objects.all().order_by('-created_at')
     serializer_class = ConversionRateSerializer
@@ -467,6 +513,7 @@ class TransactionViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
             currency=data.get('currency', 'NGN'), conversion_rate=data.get('conversion_rate'),
             floor_manager_id=data.get('floor_manager_id'), floor_manager_pin=data.get('floor_manager_pin'),
             tip_category=data.get('tip_category'), masseuse=data.get('masseuse'),
+            received_into=data.get('received_into'),
         )
         return Response(TransactionSerializer(txn).data, status=status.HTTP_201_CREATED)
 

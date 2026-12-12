@@ -76,6 +76,8 @@ MIDDLEWARE = [
     # and switches the DB connection to that club's schema before any
     # other middleware or view code runs.
     'django_tenants.middleware.main.TenantMainMiddleware',
+    # Compress API responses (2026-12-12) — a big win on slow mobile data.
+    'django.middleware.gzip.GZipMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -141,7 +143,7 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_THROTTLE_CLASSES': [],  # no global throttle
     'DEFAULT_THROTTLE_RATES': {
-        'auth': '100/hour',       # staff login
+        'auth': '30/minute',      # staff login (per IP; per-user lockout is in StaffLoginSerializer)
         'payout': '50/hour',      # payout initiation/approval
         'webhook': '600/hour',    # Paystack webhook intake
     },

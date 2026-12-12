@@ -8,6 +8,7 @@ router.register('game-days', views.GameDayViewSet, basename='gameday')
 router.register('games', views.GameViewSet, basename='game')
 router.register('tables', views.TableViewSet, basename='table')
 router.register('conversion-rates', views.ConversionRateViewSet, basename='conversionrate')
+router.register('club-bank-accounts', views.ClubBankAccountViewSet, basename='clubbankaccount')
 router.register('transactions', views.TransactionViewSet, basename='transaction')
 
 urlpatterns = [

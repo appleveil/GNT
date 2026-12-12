@@ -105,7 +105,7 @@ const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return roster.value
   return roster.value.filter(
-    p => p.account_code.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q),
+    p => (p.account_codes || [p.account_code]).some(c => c.toLowerCase().includes(q)) || p.display_name.toLowerCase().includes(q),
   )
 })
 

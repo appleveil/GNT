@@ -7,6 +7,7 @@ import { useClubSettingsStore } from '@/stores/clubSettings'
 import { TRANSACTION_TYPES } from '@/constants/transactionTypes'
 import { formatAmountForDisplay, parseAmountInput } from '@/utils/amountInput'
 import { readApiError } from '@/utils/apiError'
+import { useClubBanks } from '@/composables/useClubBanks'
 
 // Which of the physical-count types has an Owner-configurable "require
 // approval" toggle (see ClubSettings, added 2026-09-23; CHIPS_OUT added
@@ -52,6 +53,15 @@ const amount = ref(
 const displayAmount = computed(() => formatAmountForDisplay(amount.value))
 const notes = ref('')
 const provider = ref('')
+// Which club bank a Transfer/POS payment landed in (see ClubBankAccount); the
+// picker only appears once the Owner has set up an account for that method.
+const clubBanks = useClubBanks()
+const bankOptions = computed(() => clubBanks.optionsFor(props.type))
+const receivedInto = ref(bankOptions.value.length === 1 ? bankOptions.value[0].id : null)
+onMounted(async () => {
+  await clubBanks.load()
+  if (receivedInto.value == null && bankOptions.value.length === 1) receivedInto.value = bankOptions.value[0].id
+})
 const currency = ref('NGN')
 const conversionRate = ref('')
 const rateHint = ref('')
@@ -130,6 +140,7 @@ const canSubmit = computed(() => {
   if (config.value.needsCurrency && currency.value !== 'NGN' && !conversionRate.value) return false
   if (isTip.value && tipCategory.value === 'MASSEUSE' && !selectedMasseuseId.value) return false
   if (isTip.value && tipCategory.value === 'OTHER' && !notes.value.trim()) return false
+  if (bankOptions.value.length && !receivedInto.value) return false
   return true
 })
 
@@ -153,6 +164,7 @@ async function doSave(extra = {}) {
     payload.currency = currency.value
     payload.conversion_rate = conversionRate.value
   }
+  if (bankOptions.value.length) payload.received_into = receivedInto.value
   if (isTip.value) {
     payload.tip_category = tipCategory.value
     if (tipCategory.value === 'MASSEUSE') payload.masseuse = selectedMasseuseId.value
@@ -268,6 +280,14 @@ const N = n => `₦${Number(n || 0).toLocaleString()}`
           <p v-if="rateHint" class="rate-hint">{{ rateHint }}</p>
           <p class="rate-hint">&asymp; {{ N(nairaAmount) }}</p>
         </template>
+      </template>
+
+      <template v-if="bankOptions.length">
+        <div class="lbl">{{ type === 'PAYMENT_POS' ? 'Bank that operated the POS' : 'Bank transferred to' }}</div>
+        <select v-model="receivedInto">
+          <option :value="null" disabled>Select a bank…</option>
+          <option v-for="b in bankOptions" :key="b.id" :value="b.id">{{ clubBanks.bankLabel(b) }}</option>
+        </select>
       </template>
 
       <template v-if="config.needsProvider">

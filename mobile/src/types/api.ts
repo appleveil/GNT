@@ -134,6 +134,7 @@ export type Player = {
   id: number;
   display_name: string;
   account_code: string;
+  account_codes?: string[];
   balance: string;
   chips_limit: string | null;
   is_active: boolean;

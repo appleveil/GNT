@@ -17,6 +17,7 @@ from .activity import log_activity
 from .exceptions import AuthorizationError, InvalidStateError, MinimumPlayerTimeNotMetError, TableFullError
 from .models import (
     ActivityLog,
+    ClubBankAccount,
     ClubSettings,
     ConversionRate,
     GameDay,
@@ -891,10 +892,30 @@ def _compute_profit_split_return(player, game_day, amount):
     return house_portion, arrangement
 
 
+def _validate_received_into(type, received_into):
+    """
+    Transfer/POS payments must say which club bank account they landed in
+    (added 2026-12-12) — but only once the Owner has set one up for that
+    method, so a club that hasn't configured banks keeps working as before.
+    """
+    flag = {Transaction.Type.PAYMENT_TRANSFER: 'for_transfer', Transaction.Type.PAYMENT_POS: 'for_pos'}.get(type)
+    if flag is None:
+        if received_into is not None:
+            raise InvalidStateError('A receiving bank only applies to Transfer and POS payments.')
+        return
+    if received_into is None:
+        if ClubBankAccount.objects.filter(is_active=True, **{flag: True}).exists():
+            label = 'transferred to' if flag == 'for_transfer' else 'that operated the POS'
+            raise InvalidStateError(f'Select the bank the money was {label}.')
+        return
+    if not received_into.is_active or not getattr(received_into, flag):
+        raise InvalidStateError('That bank account is not available for this payment method.')
+
+
 def record_transaction(
     *, type, amount, recorded_by, game_day=None, player=None, notes='', currency='NGN',
     conversion_rate=None, channel=None, floor_manager_id=None, floor_manager_pin=None,
-    tip_category=None, masseuse=None, _skip_pin_check=False,
+    tip_category=None, masseuse=None, received_into=None, _skip_pin_check=False,
 ):
     """
     The general entry point for recording a ledger-affecting event (chips, cash,
@@ -938,6 +959,7 @@ def record_transaction(
     write-off is a general debt-relief tool, not scoped to one night's play.
     """
     _require_open_game_day(game_day, type)
+    _validate_received_into(type, received_into)
     if type == Transaction.Type.WRITE_OFF:
         if player is None:
             raise InvalidStateError('A write-off requires a player.')
@@ -1168,7 +1190,7 @@ def record_transaction(
             channel=channel or DEFAULT_CHANNEL_BY_TYPE[type], notes=notes,
             recorded_by=recorded_by, floor_manager=fm,
             confirmed_at=timezone.now() if fm else None,
-            tip_category=tip_category, masseuse=masseuse,
+            tip_category=tip_category, masseuse=masseuse, received_into=received_into,
             profit_split_arrangement=(
                 arrangement if house_portion > 0 else (return_arrangement if return_portion > 0 else None)
             ),

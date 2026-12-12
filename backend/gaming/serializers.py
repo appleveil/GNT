@@ -6,7 +6,7 @@ from accounts.models import Player, StaffMember
 from accounts.serializers import PlayerBankAccountSerializer
 
 from . import selectors
-from .models import ClubSettings, ConversionRate, Game, GameDay, GameDaySummary, ProfitSplitArrangement, Table, Transaction
+from .models import ClubBankAccount, ClubSettings, ConversionRate, Game, GameDay, GameDaySummary, ProfitSplitArrangement, Table, Transaction
 
 
 class GameSerializer(serializers.ModelSerializer):
@@ -226,7 +226,7 @@ class TransactionSerializer(serializers.ModelSerializer):
             'channel', 'notes', 'recorded_by', 'recorded_by_name', 'floor_manager', 'confirmed_at', 'status',
             'approved_by', 'approved_at', 'is_voided', 'voided_by', 'voided_at', 'void_reason',
             'external_reference', 'created_at', 'tip_category', 'masseuse',
-            'linked_transaction', 'profit_split_arrangement',
+            'linked_transaction', 'profit_split_arrangement', 'received_into',
         ]
         read_only_fields = [f for f in fields if f not in ('game_day', 'player', 'type', 'amount', 'notes')]
 
@@ -267,6 +267,23 @@ class RecordTransactionSerializer(serializers.Serializer):
     masseuse = serializers.PrimaryKeyRelatedField(
         queryset=StaffMember.objects.filter(role=StaffMember.Role.MASSEUSE), required=False, allow_null=True,
     )
+    received_into = serializers.PrimaryKeyRelatedField(
+        queryset=ClubBankAccount.objects.all(), required=False, allow_null=True,
+    )
+
+
+class ClubBankAccountSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ClubBankAccount
+        fields = ['id', 'bank_name', 'bank_code', 'account_number', 'account_name', 'for_transfer', 'for_pos', 'is_active']
+        read_only_fields = ['id']
+
+    def validate(self, attrs):
+        for_transfer = attrs.get('for_transfer', getattr(self.instance, 'for_transfer', True))
+        for_pos = attrs.get('for_pos', getattr(self.instance, 'for_pos', False))
+        if not (for_transfer or for_pos):
+            raise serializers.ValidationError('Choose Transfer, POS or both.')
+        return attrs
 
 
 class VoidTransactionSerializer(serializers.Serializer):

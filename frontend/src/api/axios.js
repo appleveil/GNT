@@ -14,6 +14,8 @@
  */
 import axios from 'axios'
 import router from '@/router'
+import { beginRequest, endRequest } from '@/composables/useNetworkActivity'
+import { useToast } from '@/composables/useToast'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL,
@@ -22,6 +24,8 @@ const api = axios.create({
 
 // ── Request interceptor — attach access token ─────────────────────────────
 api.interceptors.request.use(config => {
+  // Visible activity bar (see useNetworkActivity); `silent` requests (polls) don't count.
+  if (!config.silent) { config._counted = true; beginRequest() }
   const token = localStorage.getItem('access_token')
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
@@ -38,10 +42,21 @@ function processQueue(error, token = null) {
   failedQueue = []
 }
 
+// A dropped connection shows once, not once per failed request.
+let lastOfflineToast = 0
+
 api.interceptors.response.use(
-  response => response,
+  response => {
+    if (response.config?._counted) endRequest()
+    return response
+  },
   async error => {
     const original = error.config
+    if (original?._counted) { endRequest(); original._counted = false }
+    if (!error.response && !original?.silent && Date.now() - lastOfflineToast > 10000) {
+      lastOfflineToast = Date.now()
+      useToast().error('Network problem — check your connection and try again.')
+    }
 
     if (error.response?.status === 401 && !original._retry) {
       // Don't retry auth endpoints themselves (login, refresh) — a 401 there

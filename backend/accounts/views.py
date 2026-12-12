@@ -7,6 +7,7 @@ from rest_framework.generics import ListAPIView
 from rest_framework.pagination import LimitOffsetPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -41,6 +42,8 @@ from .serializers import (
 class StaffLoginView(TokenObtainPairView):
     serializer_class = StaffLoginSerializer
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
 
     def post(self, request, *args, **kwargs):
         response = super().post(request, *args, **kwargs)
@@ -81,7 +84,8 @@ class ChangePasswordView(APIView):
         serializer = ChangePasswordSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
         request.user.set_password(serializer.validated_data['new_password'])
-        request.user.save(update_fields=['password'])
+        request.user.must_set_pin = False
+        request.user.save(update_fields=['password', 'must_set_pin'])
         keep = request.data.get('refresh')
         for token in OutstandingToken.objects.filter(user=request.user):
             if keep and token.token == keep:
@@ -140,6 +144,15 @@ class StaffUserViewSet(viewsets.ModelViewSet):
         owners = StaffUser.objects.filter(role=StaffUser.Role.OWNER, is_active=True).order_by('username')
         return Response(StaffUserSerializer(owners, many=True).data)
 
+    @action(detail=True, methods=['post'])
+    def unlock(self, request, pk=None):
+        """Owner clears a lockout caused by repeated failed logins."""
+        user = self.get_object()
+        user.failed_logins = 0
+        user.locked_until = None
+        user.save(update_fields=['failed_logins', 'locked_until'])
+        return Response(status=204)
+
     @action(detail=True, methods=['post'], url_path='reset-password')
     def reset_password(self, request, pk=None):
         """
@@ -148,10 +161,14 @@ class StaffUserViewSet(viewsets.ModelViewSet):
         class-level IsOwner; no extra check needed here.
         """
         user = self.get_object()
-        serializer = StaffPasswordResetSerializer(data=request.data)
+        serializer = StaffPasswordResetSerializer(data=request.data, context={'user': user})
         serializer.is_valid(raise_exception=True)
         user.set_password(serializer.validated_data['password'])
-        user.save(update_fields=['password'])
+        # A PIN the owner just typed for the cashier counts as set; clear any lockout too.
+        user.must_set_pin = False
+        user.failed_logins = 0
+        user.locked_until = None
+        user.save(update_fields=['password', 'must_set_pin', 'failed_logins', 'locked_until'])
         log_activity(
             request.user, ActivityLog.Action.PASSWORD_RESET,
             f"Reset {user.get_full_name() or user.username}'s password",
@@ -239,14 +256,43 @@ class StaffMemberViewSet(viewsets.ModelViewSet):
 class PlayerViewSet(viewsets.ModelViewSet):
     """Read: any authenticated staff. Write: Cashier or Owner only."""
 
-    queryset = Player.objects.all().prefetch_related('bank_accounts').select_related('gaming_account')
+    queryset = Player.objects.all().prefetch_related('bank_accounts', 'account_codes').select_related('gaming_account')
     serializer_class = PlayerSerializer
     permission_classes = [IsAuthenticated]
 
     def get_permissions(self):
         if self.action in ('create', 'update', 'partial_update', 'destroy', 'provision_gaming_account'):
             return [IsCashierOrOwner()]
+        if self.action == 'link_account_code':
+            return [IsOwnerOrAccountant()]
         return super().get_permissions()
+
+    @action(detail=True, methods=['post'], url_path='link-account-code')
+    def link_account_code(self, request, pk=None):
+        """
+        Link another account code to this player (added 2026-12-12) — a player
+        can hold several, as long as each code is different. Pass
+        `account_code_id` to pick a specific free code, or omit it to take the
+        next free one from the pool. The player's primary `account_code` is unchanged.
+        """
+        player = self.get_object()
+        with db_transaction.atomic():
+            free = AccountCode.objects.select_for_update().filter(linked_player__isnull=True)
+            code_id = request.data.get('account_code_id')
+            code_row = free.filter(pk=code_id).first() if code_id else free.order_by('id').first()
+            if code_row is None:
+                detail = 'That account code is not available.' if code_id else (
+                    'No available account codes — add more from the Admin page first.'
+                )
+                return Response({'detail': detail}, status=status.HTTP_400_BAD_REQUEST)
+            code_row.linked_player = player
+            code_row.save(update_fields=['linked_player'])
+        log_activity(
+            request.user, ActivityLog.Action.ACCOUNT_CODE_EDITED,
+            f'Linked account code {code_row.code} to {player.display_name}', player=player,
+        )
+        player = Player.objects.prefetch_related('bank_accounts', 'account_codes').get(pk=player.pk)
+        return Response(self.get_serializer(player).data)
 
     def create(self, request, *args, **kwargs):
         """

@@ -1,7 +1,10 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.password_validation import validate_password
+from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from gaming.models import ActivityLog
@@ -33,6 +36,27 @@ class ActivityLogSerializer(serializers.ModelSerializer):
         return obj.actor.get_full_name() or obj.actor.username
 
 
+MAX_FAILED_LOGINS = 5
+LOCKOUT_MINUTES = 15
+
+
+def validate_login_secret(role, value, user=None):
+    """
+    Cashiers sign in with a 4-6 digit PIN (2026-12-12); every other role keeps
+    a normal password run through Django's validators. Digit-only PINs would
+    fail the common-password validator, so cashiers skip it — the lockout and
+    login throttle are what protect a short PIN.
+    """
+    if role == StaffUser.Role.CASHIER:
+        if not (value.isascii() and value.isdigit() and 4 <= len(value) <= 6):
+            raise serializers.ValidationError('A cashier PIN must be 4 to 6 digits.')
+        return value
+    if len(value) < 8:
+        raise serializers.ValidationError('Ensure this field has at least 8 characters.')
+    validate_password(value, user)
+    return value
+
+
 class StaffLoginSerializer(TokenObtainPairSerializer):
     """Adds role/name to the token claims so a frontend doesn't need a second call."""
 
@@ -43,12 +67,43 @@ class StaffLoginSerializer(TokenObtainPairSerializer):
         token['full_name'] = user.get_full_name() or user.username
         return token
 
+    def validate(self, attrs):
+        # Login is case-insensitive (accounts/backends.py), so look up the same way.
+        user = StaffUser.objects.filter(username__iexact=attrs.get(self.username_field, '')).first()
+        now = timezone.now()
+        if user and user.locked_until and user.locked_until > now:
+            minutes = int((user.locked_until - now).total_seconds() // 60) + 1
+            raise AuthenticationFailed(
+                f'Too many failed attempts. Try again in {minutes} minute(s) or ask the owner to unlock you.',
+            )
+        try:
+            data = super().validate(attrs)
+        except AuthenticationFailed:
+            if user:
+                user.failed_logins += 1
+                if user.failed_logins >= MAX_FAILED_LOGINS:
+                    user.locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
+                    user.failed_logins = 0
+                user.save(update_fields=['failed_logins', 'locked_until'])
+            raise
+        if user.failed_logins or user.locked_until:
+            user.failed_logins = 0
+            user.locked_until = None
+            user.save(update_fields=['failed_logins', 'locked_until'])
+        data['must_set_pin'] = user.must_set_pin
+        return data
+
 
 class StaffUserSerializer(serializers.ModelSerializer):
     class Meta:
         model = StaffUser
-        fields = ['id', 'username', 'first_name', 'last_name', 'role', 'is_active']
-        read_only_fields = ['id']
+        fields = ['id', 'username', 'first_name', 'last_name', 'role', 'is_active', 'must_set_pin', 'is_locked']
+        read_only_fields = ['id', 'must_set_pin', 'is_locked']
+
+    is_locked = serializers.SerializerMethodField()
+
+    def get_is_locked(self, obj):
+        return bool(obj.locked_until and obj.locked_until > timezone.now())
 
 
 class StaffUserCreateSerializer(serializers.ModelSerializer):
@@ -65,6 +120,10 @@ class StaffUserCreateSerializer(serializers.ModelSerializer):
         if StaffUser.objects.filter(username__iexact=value).exists():
             raise serializers.ValidationError('A user with that username already exists.')
         return value
+
+    def validate(self, attrs):
+        validate_login_secret(attrs['role'], attrs['password'])
+        return attrs
 
     def create(self, validated_data):
         password = validated_data.pop('password')
@@ -84,7 +143,10 @@ class StaffPasswordResetSerializer(serializers.Serializer):
     no other field touched).
     """
 
-    password = serializers.CharField(write_only=True, min_length=8)
+    password = serializers.CharField(write_only=True)
+
+    def validate_password(self, value):
+        return validate_login_secret(self.context['user'].role, value)
 
 
 class ChangePasswordSerializer(serializers.Serializer):
@@ -103,7 +165,8 @@ class ChangePasswordSerializer(serializers.Serializer):
         return value
 
     def validate_new_password(self, value):
-        validate_password(value, self.context['request'].user)
+        user = self.context['request'].user
+        validate_login_secret(user.role, value, user)
         return value
 
     def validate(self, attrs):
@@ -159,30 +222,43 @@ class StaffMemberSerializer(serializers.ModelSerializer):
 PAYMENT_RECEIVED_TYPES = ('PAYMENT_CASH', 'PAYMENT_TRANSFER', 'PAYMENT_POS')
 
 
+class PaymentLocks:
+    """
+    What locks an account code against editing (2026-12-12): a payment
+    recorded on that exact code, or — for older payments that never recorded
+    which code they came in on — any payment by the code's player.
+    """
+
+    def __init__(self, code_ids, unattributed_player_ids):
+        self.code_ids = code_ids
+        self.unattributed_player_ids = unattributed_player_ids
+
+
 def paid_player_ids():
-    """Ids of every player with at least one recorded payment received — Paystack DVA deposit or manual,
+    """Computes the PaymentLocks over every payment received — Paystack DVA deposit or manual,
     voided or not (a voided entry still happened at the bank)."""
     from gaming.models import Transaction
 
-    return set(
-        Transaction.objects.filter(type__in=PAYMENT_RECEIVED_TYPES, player__isnull=False)
-        .values_list('player_id', flat=True).distinct()
+    payments = Transaction.objects.filter(type__in=PAYMENT_RECEIVED_TYPES, player__isnull=False)
+    return PaymentLocks(
+        code_ids=set(payments.filter(account_code__isnull=False).values_list('account_code_id', flat=True).distinct()),
+        unattributed_player_ids=set(
+            payments.filter(account_code__isnull=True).values_list('player_id', flat=True).distinct()
+        ),
     )
 
 
-def account_code_is_locked(code_row, paid_ids=None):
+def account_code_is_locked(code_row, locks=None):
     """
     An account code can't be edited once a payment has been recorded against
-    it (added 2026-12-12). Transactions don't record WHICH code a payment
-    came in on, so this is the linked player's payments; an unlinked code is
-    never locked. Pass `paid_ids` (from paid_player_ids) to avoid a query per
-    row on a list.
+    it (added 2026-12-12). An unlinked code is never locked. Pass `locks`
+    (from paid_player_ids) to avoid a query per row on a list.
     """
     if code_row.linked_player_id is None:
         return False
-    if paid_ids is None:
-        paid_ids = paid_player_ids()
-    return code_row.linked_player_id in paid_ids
+    if locks is None:
+        locks = paid_player_ids()
+    return code_row.pk in locks.code_ids or code_row.linked_player_id in locks.unattributed_player_ids
 
 
 class AccountCodeSerializer(serializers.ModelSerializer):
@@ -216,14 +292,16 @@ class AccountCodeSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "This account code can't be edited — a payment has already been recorded against it."
             )
-        new_code = validated_data.get('code', instance.code)
-        if new_code != instance.code and instance.linked_player_id and Player.objects.filter(
+        old_code = instance.code
+        new_code = validated_data.get('code', old_code)
+        if new_code != old_code and instance.linked_player_id and Player.objects.filter(
             account_code=new_code,
         ).exclude(pk=instance.linked_player_id).exists():
             raise serializers.ValidationError({'code': 'Another player already uses this code.'})
         with db_transaction.atomic():
             instance = super().update(instance, validated_data)
-            if instance.linked_player_id and instance.linked_player.account_code != instance.code:
+            # Only the player's PRIMARY code is copied onto Player.account_code.
+            if instance.linked_player_id and instance.linked_player.account_code == old_code and old_code != instance.code:
                 instance.linked_player.account_code = instance.code
                 instance.linked_player.save(update_fields=['account_code'])
         return instance
@@ -247,6 +325,8 @@ class PlayerBankAccountSerializer(serializers.ModelSerializer):
 
 class PlayerSerializer(serializers.ModelSerializer):
     bank_accounts = PlayerBankAccountSerializer(many=True, read_only=True)
+    # Every code linked to this player (primary first) — lets clients search by any of them.
+    account_codes = serializers.SerializerMethodField()
     balance = serializers.SerializerMethodField()
     chips_used_today = serializers.SerializerMethodField()
     gaming_account = serializers.SerializerMethodField()
@@ -254,10 +334,14 @@ class PlayerSerializer(serializers.ModelSerializer):
     class Meta:
         model = Player
         fields = [
-            'id', 'account_code', 'display_name', 'is_active', 'created_at',
+            'id', 'account_code', 'account_codes', 'display_name', 'is_active', 'created_at',
             'bank_accounts', 'balance', 'chips_limit', 'chips_used_today', 'gaming_account',
         ]
         read_only_fields = ['id', 'created_at']
+
+    def get_account_codes(self, obj):
+        codes = sorted(c.code for c in obj.account_codes.all())
+        return [obj.account_code] + [c for c in codes if c != obj.account_code]
 
     def validate_display_name(self, value):
         # Unique among active players, case-insensitive (added 2026-12-12) —

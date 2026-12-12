@@ -56,9 +56,9 @@ async function onSubmit() {
       </label>
 
       <label class="field">
-        <span class="eyebrow">Password</span>
+        <span class="eyebrow">Password or PIN</span>
         <input
-          v-model="password" type="password" autocomplete="current-password"
+          v-model="password" type="password" autocomplete="current-password" inputmode="text"
           :class="{ 'input--invalid': touched.password && errors.password }" @blur="touch('password')"
         />
         <p v-if="touched.password && errors.password" class="field-error">{{ errors.password }}</p>

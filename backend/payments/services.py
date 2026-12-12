@@ -11,7 +11,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import transaction as db_transaction
 
-from accounts.models import Player
+from accounts.models import AccountCode, Player
 from gaming.models import Transaction
 from gaming.selectors import current_open_game_day
 from gaming.services import record_transaction
@@ -87,7 +87,14 @@ def handle_charge_success(data: dict):
     )
     # external_reference is set after creation since record_transaction doesn't
     # accept it directly — keeps that generic entry point free of Paystack specifics.
-    Transaction.objects.filter(pk=txn.pk).update(external_reference=reference)
+    # account_code (2026-12-12): which of the player's pre-provisioned codes the money
+    # arrived on, matched by receiving account number (best effort — null if absent).
+    receiver = (
+        (data.get('metadata') or {}).get('receiver_account_number')
+        or (data.get('authorization') or {}).get('receiver_bank_account_number')
+    )
+    code_row = AccountCode.objects.filter(account_number=receiver, linked_player=paystack_account.player).first() if receiver else None
+    Transaction.objects.filter(pk=txn.pk).update(external_reference=reference, account_code=code_row)
     txn.refresh_from_db()
     return txn
 

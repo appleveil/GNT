@@ -445,6 +445,34 @@ class ProfitSplitArrangement(models.Model):
         return f'Profit split — {self.player.display_name} ({self.house_stake_pct}% stake)'
 
 
+class ClubBankAccount(models.Model):
+    """
+    A bank account the CLUB receives money into (added 2026-12-12): players
+    pay by Transfer to one, or by POS operated by one. The Owner adds them in
+    Settings (name resolved via Paystack, like a player's bank account); the
+    Cashier picks one when recording a Transfer/POS payment, so the day's
+    money can be reconciled per bank. See Transaction.received_into.
+    """
+
+    bank_name = models.CharField(max_length=150)
+    bank_code = models.CharField(max_length=20)
+    account_number = models.CharField(max_length=20)
+    account_name = models.CharField(max_length=150)
+    for_transfer = models.BooleanField(default=True)
+    for_pos = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['bank_code', 'account_number'], name='unique_club_bank_account'),
+        ]
+        ordering = ['bank_name', 'account_number']
+
+    def __str__(self):
+        return f'{self.bank_name} {self.account_number} ({self.account_name})'
+
+
 class Transaction(models.Model):
     """
     The master ledger. Every Game-day, Player game-day, Outstanding, Main
@@ -608,6 +636,17 @@ class Transaction(models.Model):
     tip_category = models.CharField(max_length=15, choices=TipCategory.choices, null=True, blank=True)
     masseuse = models.ForeignKey(
         StaffMember, on_delete=models.PROTECT, null=True, blank=True, related_name='tips_received',
+    )
+    # Which club bank account a PAYMENT_TRANSFER / PAYMENT_POS landed in (added
+    # 2026-12-12). Required once the club has an active account for that method.
+    # The pre-provisioned account code a deposit arrived on (set for Paystack
+    # deposits when the receiving account number matches an AccountCode). Drives
+    # the account-code edit lock (added 2026-12-12); null for manual payments.
+    account_code = models.ForeignKey(
+        'accounts.AccountCode', on_delete=models.PROTECT, null=True, blank=True, related_name='payments',
+    )
+    received_into = models.ForeignKey(
+        ClubBankAccount, on_delete=models.PROTECT, null=True, blank=True, related_name='payments',
     )
 
     # Only PAYOUT uses the non-POSTED states — every payout requires Owner approval.
@@ -788,6 +827,7 @@ class ActivityLog(models.Model):
         PIN_RESET = 'PIN_RESET', 'Reset a PIN'
         ACCOUNT_CODES_ADDED = 'ACCOUNT_CODES_ADDED', 'Added account codes'
         ACCOUNT_CODE_EDITED = 'ACCOUNT_CODE_EDITED', 'Edited an account code'
+        CLUB_BANK_ACCOUNT_CHANGED = 'CLUB_BANK_ACCOUNT_CHANGED', 'Changed a club bank account'
         PLAYER_CREATED = 'PLAYER_CREATED', 'Registered a player'
         LOGIN = 'LOGIN', 'Logged in'
 

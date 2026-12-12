@@ -31,6 +31,7 @@
  */
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { setNavigating } from '@/composables/useNetworkActivity'
 
 function homeRouteFor(role) {
   if (role === 'CASHIER') return '/game-day'
@@ -185,6 +186,7 @@ const router = createRouter({
 })
 
 router.beforeEach(async to => {
+  setNavigating(true) // cleared in afterEach / onError — covers lazy page chunks loading
   const auth = useAuthStore()
 
   // Restore session from a stored token before the very first guarded
@@ -209,5 +211,8 @@ router.beforeEach(async to => {
 
   return true
 })
+
+router.afterEach(() => setNavigating(false))
+router.onError(() => setNavigating(false))
 
 export default router

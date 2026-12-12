@@ -1,16 +1,17 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import api from '@/api/axios'
 import { formatAmountForDisplay, parseAmountInput } from '@/utils/amountInput'
 import { useToast } from '@/composables/useToast'
 import { readApiError } from '@/utils/apiError'
+import { useClubBanks } from '@/composables/useClubBanks'
 
 // Owner-only "Payment received" (added 2026-12-12), reached from the Players
 // page's ⋮ menu — records a payment that arrived OUTSIDE any game-day (e.g.
 // settling a balance after a game-day closed). Posts game_day: null, so it
 // lands in the Off-table ledger; the backend skips the Floor Manager PIN for
 // an Owner's off-day cash (services.record_transaction) and rejects anyone
-// else. The receiving-bank picker is added with the club bank accounts work.
+// else. A Transfer/POS payment also names the club bank it landed in.
 const props = defineProps({
   player: { type: Object, required: true }, // { id, display_name }
 })
@@ -28,7 +29,16 @@ const displayAmount = computed(() => formatAmountForDisplay(amountInput.value))
 const notes = ref('')
 const submitting = ref(false)
 const error = ref('')
-const canSubmit = computed(() => Number(amountInput.value) > 0 && !submitting.value)
+const clubBanks = useClubBanks()
+clubBanks.load()
+const bankOptions = computed(() => clubBanks.optionsFor(method.value))
+const receivedInto = ref(null)
+watch(bankOptions, opts => {
+  if (!opts.some(b => b.id === receivedInto.value)) receivedInto.value = opts.length === 1 ? opts[0].id : null
+}, { immediate: true })
+const canSubmit = computed(
+  () => Number(amountInput.value) > 0 && !submitting.value && (!bankOptions.value.length || !!receivedInto.value),
+)
 
 async function onSubmit() {
   if (!canSubmit.value) return
@@ -41,6 +51,7 @@ async function onSubmit() {
       type: method.value,
       amount: String(Math.round(Number(amountInput.value))),
       notes: notes.value,
+      ...(bankOptions.value.length ? { received_into: receivedInto.value } : {}),
     })
     toast.success('Payment recorded.')
     emit('saved')
@@ -69,6 +80,13 @@ async function onSubmit() {
             </label>
           </div>
         </div>
+        <label v-if="bankOptions.length" class="field">
+          <span class="field-label">{{ method === 'PAYMENT_POS' ? 'Bank that operated the POS' : 'Bank transferred to' }}</span>
+          <select v-model="receivedInto" class="ff ff--text">
+            <option :value="null" disabled>Select a bank…</option>
+            <option v-for="b in bankOptions" :key="b.id" :value="b.id">{{ clubBanks.bankLabel(b) }}</option>
+          </select>
+        </label>
         <label class="field">
           <span class="field-label">Amount (₦)</span>
           <input

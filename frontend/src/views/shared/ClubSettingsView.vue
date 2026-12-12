@@ -6,6 +6,8 @@ import { useClubSettingsStore } from '@/stores/clubSettings'
 import { useToast } from '@/composables/useToast'
 import { useFormValidation, required, minValue, minPct, maxPct } from '@/composables/useFormValidation'
 import { readApiError } from '@/utils/apiError'
+import BankAccountFields from '@/components/shared/BankAccountFields.vue'
+import { useClubBanks } from '@/composables/useClubBanks'
 
 // Shared "Settings" page (added 2026-09-23) — visible to both Owner and
 // Floor Manager (see router/index.js's FLOOR_MANAGER_ROLES), copying
@@ -375,6 +377,7 @@ function formatDate(iso) {
 
 onMounted(async () => {
   loadTables()
+  if (auth.user?.role === 'OWNER') loadClubBanks()
   // Always refetch (2026-12-12): a switch flipped on mobile must show here.
   await clubSettings.fetchCurrent().catch(() => {})
   if (clubSettings.current) {
@@ -386,6 +389,61 @@ onMounted(async () => {
 })
 
 const N = n => `₦${Number(n).toLocaleString()}`
+
+// ── Club receiving banks (Transfer / POS) ─────────────────────────────────
+// The Owner saves the accounts payments land in; Cashiers then pick one when
+// recording a Transfer/POS payment. BankAccountFields resolves the account
+// name through Paystack, so a saved account's name is always verified.
+const clubBankStore = useClubBanks()
+const clubBankList = ref([])
+const newBank = ref({ bank_name: '', bank_code: '', account_number: '', account_name: '' })
+const newBankForTransfer = ref(true)
+const newBankForPos = ref(false)
+const bankFormKey = ref(0)
+const bankSaving = ref(false)
+const canSaveBank = computed(
+  () => !!newBank.value.account_name && (newBankForTransfer.value || newBankForPos.value) && !bankSaving.value,
+)
+
+async function loadClubBanks() {
+  try {
+    const { data } = await api.get('/club-bank-accounts/')
+    clubBankList.value = Array.isArray(data) ? data : data.results || []
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not load the club bank accounts.').message)
+  }
+}
+
+async function saveClubBank() {
+  if (!canSaveBank.value) return
+  bankSaving.value = true
+  try {
+    await api.post('/club-bank-accounts/', {
+      ...newBank.value, for_transfer: newBankForTransfer.value, for_pos: newBankForPos.value,
+    })
+    newBank.value = { bank_name: '', bank_code: '', account_number: '', account_name: '' }
+    newBankForTransfer.value = true
+    newBankForPos.value = false
+    bankFormKey.value++
+    await loadClubBanks()
+    clubBankStore.load(true)
+    toast.success('Bank account saved.')
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not save that bank account.').message)
+  } finally {
+    bankSaving.value = false
+  }
+}
+
+async function removeClubBank(b) {
+  try {
+    await api.delete(`/club-bank-accounts/${b.id}/`)
+    await loadClubBanks()
+    clubBankStore.load(true)
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not remove that bank account.').message)
+  }
+}
 </script>
 
 <template>
@@ -556,6 +614,34 @@ const N = n => `₦${Number(n).toLocaleString()}`
     </div>
 
     <template v-if="auth.user?.role === 'OWNER'">
+      <div class="card section-card">
+        <div class="section-title">Receiving bank accounts</div>
+        <p class="section-note">
+          Where Transfer and POS payments land. Cashiers pick one when recording those payments, so each day's money can be matched to a bank statement.
+        </p>
+        <div v-for="b in clubBankList" :key="b.id" class="row">
+          <div class="row-info">
+            <div class="row-name">{{ b.bank_name }} &middot; {{ b.account_number }}</div>
+            <div class="row-sub">
+              {{ b.account_name }} &middot; {{ [b.for_transfer && 'Transfer', b.for_pos && 'POS'].filter(Boolean).join(' + ') }}<template v-if="!b.is_active"> &middot; inactive</template>
+            </div>
+          </div>
+          <button v-if="b.is_active" class="link-btn" type="button" @click="removeClubBank(b)">Remove</button>
+        </div>
+        <p v-if="!clubBankList.length" class="muted">No accounts yet — Transfer and POS payments won't ask for a bank.</p>
+        <div class="bank-form">
+          <BankAccountFields :key="bankFormKey" v-model="newBank" />
+          <div class="bank-uses">
+            <label><input v-model="newBankForTransfer" type="checkbox" /> Transfers</label>
+            <label><input v-model="newBankForPos" type="checkbox" /> POS</label>
+          </div>
+          <button class="btn btn--primary" type="button" :disabled="!canSaveBank" @click="saveClubBank">
+            {{ bankSaving ? 'Saving…' : 'Save bank account' }}
+          </button>
+          <span v-if="!newBank.account_name" class="section-note">Verify the account number first.</span>
+        </div>
+      </div>
+
       <div class="card section-card">
         <div class="section-title">Require approval</div>
         <p class="section-note">Off skips the PIN step for that action — a plain confirm still shows first.</p>
@@ -736,6 +822,8 @@ const N = n => `₦${Number(n).toLocaleString()}`
 .page-header { margin-bottom: 24px; }
 .page-header h1 { font-size: 22px; font-weight: 700; color: var(--text-primary); margin: 0 0 4px; }
 .page-header p { font-size: 13.5px; color: var(--text-secondary); margin: 0; }
+.bank-form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); align-items: flex-start; }
+.bank-uses { display: flex; gap: 18px; font-size: 13px; }
 .muted { color: var(--text-secondary); font-size: 13px; }
 
 .section-card { padding: 18px 20px; margin-bottom: 16px; }

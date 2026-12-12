@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -41,6 +41,18 @@ export default function PlayersScreen() {
   const [payNotes, setPayNotes] = useState('');
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
+  // Club bank the Transfer/POS payment landed in (picker shows once the Owner has added one).
+  type ClubBank = { id: number; bank_name: string; account_number: string; for_transfer: boolean; for_pos: boolean; is_active: boolean };
+  const clubBanks = useApi<ClubBank[]>('/club-bank-accounts/');
+  const [payBank, setPayBank] = useState<string>('');
+  const bankOptions = useMemo(() => {
+    const flag = payMethod === 'PAYMENT_TRANSFER' ? 'for_transfer' : payMethod === 'PAYMENT_POS' ? 'for_pos' : null;
+    const rows = Array.isArray(clubBanks.data) ? clubBanks.data : [];
+    return flag ? rows.filter((b) => b.is_active && b[flag]) : [];
+  }, [clubBanks.data, payMethod]);
+  useEffect(() => {
+    setPayBank((cur) => (bankOptions.some((b) => String(b.id) === cur) ? cur : bankOptions.length === 1 ? String(bankOptions[0].id) : ''));
+  }, [bankOptions]);
 
   const dealIds = useMemo(() => new Set((deals.data ?? []).map((d) => d.player)), [deals.data]);
 
@@ -48,7 +60,7 @@ export default function PlayersScreen() {
     const q = search.trim().toLowerCase();
     const all = players.data ?? [];
     if (!q) return all;
-    return all.filter((p) => p.account_code.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q));
+    return all.filter((p) => (p.account_codes ?? [p.account_code]).some((c) => c.toLowerCase().includes(q)) || p.display_name.toLowerCase().includes(q));
   }, [players.data, search]);
 
   function openLimit(p: Player) {
@@ -69,6 +81,10 @@ export default function PlayersScreen() {
 
   async function savePayment() {
     if (!payFor || paying || !(Number(payAmount) > 0)) return;
+    if (bankOptions.length && !payBank) {
+      setPayError('Select the bank for this payment.');
+      return;
+    }
     setPaying(true);
     setPayError(null);
     try {
@@ -78,6 +94,7 @@ export default function PlayersScreen() {
         type: payMethod,
         amount: String(Math.round(Number(payAmount))),
         notes: payNotes,
+        ...(bankOptions.length ? { received_into: Number(payBank) } : {}),
       });
       setPayFor(null);
       players.reload();
@@ -211,6 +228,15 @@ export default function PlayersScreen() {
             value={payMethod}
             onChange={setPayMethod}
           />
+          {bankOptions.length ? (
+            <Field label={payMethod === 'PAYMENT_POS' ? 'Bank that operated the POS' : 'Bank transferred to'}>
+              <SegmentedControl<string>
+                options={bankOptions.map((b) => ({ label: `${b.bank_name} ${b.account_number.slice(-4)}`, value: String(b.id) }))}
+                value={payBank}
+                onChange={setPayBank}
+              />
+            </Field>
+          ) : null}
           <Field label="Amount (₦)">
             <MoneyInput
               value={formatAmountForDisplay(payAmount)}

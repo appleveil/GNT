@@ -22,6 +22,14 @@ function decodeUser(accessToken) {
 export const useAuthStore = defineStore('auth', () => {
   const user = ref(null) // { id, role, fullName } or null
   const loading = ref(false)
+  // Cashiers who still have their old password must switch to a 4-6 digit PIN
+  // before using the app (2026-12-12). Persisted so a reload keeps the gate.
+  const mustSetPin = ref(localStorage.getItem('must_set_pin') === '1')
+  function setMustSetPin(v) {
+    mustSetPin.value = v
+    if (v) localStorage.setItem('must_set_pin', '1')
+    else localStorage.removeItem('must_set_pin')
+  }
 
   const isAuthenticated = computed(() => !!user.value)
   const isOwner = computed(() => user.value?.role === 'OWNER')
@@ -82,6 +90,7 @@ export const useAuthStore = defineStore('auth', () => {
       localStorage.setItem('access_token', data.access)
       localStorage.setItem('refresh_token', data.refresh)
       user.value = decodeUser(data.access)
+      setMustSetPin(!!data.must_set_pin)
       return { ok: true }
     } catch (err) {
       return { ok: false, error: readApiError(err, 'Login failed. Check your username and password.').message }
@@ -100,8 +109,9 @@ export const useAuthStore = defineStore('auth', () => {
     } finally {
       clearAuth()
       user.value = null
+      setMustSetPin(false)
     }
   }
 
-  return { user, loading, isAuthenticated, isOwner, isAccountant, isCashier, isFloorManager, init, login, logout }
+  return { user, loading, mustSetPin, setMustSetPin, isAuthenticated, isOwner, isAccountant, isCashier, isFloorManager, init, login, logout }
 })

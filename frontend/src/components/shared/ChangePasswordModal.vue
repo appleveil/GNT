@@ -6,8 +6,9 @@ import { useToast } from '@/composables/useToast'
 
 // Any logged-in role changes their OWN password (added 2026-12-12) — a
 // Cashier mid-game-day no longer waits on the Owner. POST /auth/change-password/.
-const props = defineProps({ open: Boolean })
-const emit = defineEmits(['close'])
+// `forced` = a cashier switching their old password to a PIN (no cancel).
+const props = defineProps({ open: Boolean, forced: Boolean })
+const emit = defineEmits(['close', 'changed'])
 const toast = useToast()
 
 const current = ref('')
@@ -31,7 +32,8 @@ async function submit() {
       new_password: next.value,
       refresh: localStorage.getItem('refresh_token') || undefined,
     })
-    toast.success('Password changed.')
+    toast.success(props.forced ? 'PIN set.' : 'Password changed.')
+    emit('changed')
     emit('close')
   } catch (err) {
     error.value = readApiError(err).message
@@ -42,22 +44,23 @@ async function submit() {
 </script>
 
 <template>
-  <div v-if="open" class="overlay" @click.self="submitting || emit('close')">
+  <div v-if="open" class="overlay" @click.self="submitting || forced || emit('close')">
     <form class="sheet" @submit.prevent="submit">
       <div class="grip" />
-      <div class="sheet-title">Change password</div>
+      <div class="sheet-title">{{ forced ? 'Set your PIN' : 'Change password' }}</div>
+      <p v-if="forced" class="hint">Cashiers now sign in with a 4-6 digit PIN. Enter your current password, then choose a PIN.</p>
       <label class="lbl">Current password</label>
       <input v-model="current" type="password" autocomplete="current-password" />
       <label class="lbl">New password</label>
-      <input v-model="next" type="password" autocomplete="new-password" />
+      <input v-model="next" type="password" autocomplete="new-password" :inputmode="forced ? 'numeric' : 'text'" />
       <label class="lbl">Confirm new password</label>
-      <input v-model="confirm" type="password" autocomplete="new-password" />
+      <input v-model="confirm" type="password" autocomplete="new-password" :inputmode="forced ? 'numeric' : 'text'" />
       <p v-if="error" class="pin-error">{{ error }}</p>
       <div class="spacer" />
       <div class="actions">
-        <button class="btn btn--secondary" type="button" :disabled="submitting" @click="emit('close')">Cancel</button>
+        <button v-if="!forced" class="btn btn--secondary" type="button" :disabled="submitting" @click="emit('close')">Cancel</button>
         <button class="btn btn--primary" type="submit" :disabled="submitting">
-          {{ submitting ? 'Saving…' : 'Change password' }}
+          {{ submitting ? 'Saving…' : forced ? 'Set PIN' : 'Change password' }}
         </button>
       </div>
     </form>
@@ -76,6 +79,7 @@ async function submit() {
 }
 .grip { width: 44px; height: 5px; border-radius: 3px; background: var(--border); align-self: center; margin-bottom: 18px; }
 .sheet-title { font-size: 18px; font-weight: 700; color: var(--text-primary); text-align: center; margin-bottom: 8px; }
+.hint { font-size: 12.5px; color: var(--text-secondary); text-align: center; margin-bottom: 4px; }
 .lbl { font-size: 12px; color: var(--text-secondary); margin: 12px 0 4px; }
 .pin-error { text-align: center; font-size: 12.5px; color: var(--danger); margin-top: 12px; }
 .spacer { flex-grow: 1; min-height: 20px; }

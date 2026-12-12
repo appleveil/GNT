@@ -2801,6 +2801,39 @@ flagged to the user.
   (opened #3, discarded it; existing #2 with real activity correctly not
   discardable).
 
+### Platform updates: Phases 1-2 (2026-12-12)
+
+Owner's list of 16 changes, built one phase at a time (plan: items 3/4/5/6/9/11/12
+in Phase 1; 8/13/14/15 in Phase 2; portal, feature plans, analytics, multi-game and
+encryption are Phases 3-4).
+
+- [x] **Phase 1 (committed `c80ab2e`).** Settings refetch on focus/mount (web); "Others" tip
+  (note required); `POST /auth/change-password/` + UI on web/mobile; Owner "Payment received"
+  outside a game-day (no PIN); unique active player names + idempotent create
+  (`Idempotency-Key`), `report_duplicate_players` command (run it before migrating
+  `accounts.0011`); editable account codes, locked once the player has a payment.
+- [x] **8 Cashier PINs.** A cashier's password must be 4-6 digits (create, Owner reset, self
+  change); other roles keep 8+ char passwords. Existing cashiers get `must_set_pin` (data
+  migration `accounts.0012`) and see a forced "Set your PIN" dialog on web; the old password stops
+  working once changed. Lockout after 5 failures for 15 minutes (Owner "Unlock"), plus a
+  30/minute per-IP login throttle (the `auth` scope existed but was never applied).
+- [x] **14 Club receiving banks.** `ClubBankAccount` + `/club-bank-accounts/` (read: any staff,
+  write: Owner; deleting a used account deactivates it). `Transaction.received_into` required for
+  Transfer/POS once an active matching account exists. Settings section (verified via Paystack
+  using `BankAccountFields`), pickers in the entry modal, Payment received modal and the mobile
+  Payment received sheet. **Not done:** managing banks from the mobile Settings screen, and
+  per-bank totals on the game-day close summary.
+- [x] **13 Several codes per player.** FK instead of one-to-one; `POST /players/{id}/link-account-code/`
+  (Owner/Accountant); search matches any code; the edit lock is now per code. Paystack deposits
+  record `account_code` by matching the receiving account number (`metadata.receiver_account_number`
+  or `authorization.receiver_bank_account_number`) - best effort, **unverified against a real
+  webhook payload**.
+- [x] **15 Slow network.** Web top progress bar + "Slow connection" note (axios in-flight counter +
+  router chunk loading), offline toast, silent 15s game-day poll, idle prefetch of route chunks;
+  mobile equivalent (`NetworkIndicator`); GZip middleware. **Not done:** service worker/PWA
+  (needs `vite-plugin-pwa`), skeleton screens, Railway region (ops).
+- Tests: accounts/gaming/payments suites; mobile `tsc` and web `vite build` clean.
+
 ## 3. Design decisions
 
 - **Owner/Accountant/Platform-Admin frontend: same Vue app** as Cashier, with role-gated routes+nav (mirrors how Leyyow Affiliates admin is structured — one app, many roles) — not a separate app/build. Cashier's own stores/axios setup already generalize cleanly for this.

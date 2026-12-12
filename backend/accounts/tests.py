@@ -92,7 +92,7 @@ class StaffAndFloorManagerAPITests(APITestCase):
         self.client.force_authenticate(self.owner)
         response = self.client.post(
             '/api/staff-users/',
-            {'username': 'newcashier', 'password': 'temp-pass-1', 'role': StaffUser.Role.CASHIER},
+            {'username': 'newcashier', 'password': '4821', 'role': StaffUser.Role.CASHIER},
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 
@@ -161,10 +161,10 @@ class StaffAndFloorManagerAPITests(APITestCase):
         existing user's password. Confirms the new password actually
         authenticates, not just that the call succeeds."""
         self.client.force_authenticate(self.owner)
-        response = self.client.post(f'/api/staff-users/{self.cashier.id}/reset-password/', {'password': 'new-pass-123'})
+        response = self.client.post(f'/api/staff-users/{self.cashier.id}/reset-password/', {'password': '739154'})
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.cashier.refresh_from_db()
-        self.assertTrue(self.cashier.check_password('new-pass-123'))
+        self.assertTrue(self.cashier.check_password('739154'))
 
     def test_cashier_cannot_reset_a_staff_users_password(self):
         self.client.force_authenticate(self.cashier)
@@ -406,11 +406,11 @@ class ChangePasswordTests(APITestCase):
 
     def test_changes_password_with_correct_current(self):
         response = self.client.post(
-            '/api/auth/change-password/', {'current_password': 'oldpass123', 'new_password': 'brandNew-4821'},
+            '/api/auth/change-password/', {'current_password': 'oldpass123', 'new_password': '482193'},
         )
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.cashier.refresh_from_db()
-        self.assertTrue(self.cashier.check_password('brandNew-4821'))
+        self.assertTrue(self.cashier.check_password('482193'))
 
     def test_wrong_current_password_rejected(self):
         response = self.client.post(
@@ -517,3 +517,135 @@ class AccountCodeEditTests(APITestCase):
         self.client.force_authenticate(self.cashier)
         response = self.client.patch(f'/api/account-codes/{self.free.id}/', {'account_name': 'Nope'})
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class CashierPinTests(APITestCase):
+    """Cashier login is a 4-6 digit PIN, with lockout (added 2026-12-12)."""
+
+    def setUp(self):
+        self.owner = StaffUser.objects.create_user(username='pin_owner', password='ownerpass-91', role=StaffUser.Role.OWNER)
+        self.cashier = StaffUser.objects.create_user(
+            username='pin_cashier', password='1234', role=StaffUser.Role.CASHIER, must_set_pin=True,
+        )
+
+    def test_create_cashier_rejects_non_digit_or_wrong_length(self):
+        self.client.force_authenticate(self.owner)
+        for bad in ['123', '1234567', 'abcd12', 'longpassword1']:
+            response = self.client.post(
+                '/api/staff-users/', {'username': f'c{len(bad)}x', 'password': bad, 'role': StaffUser.Role.CASHIER},
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, bad)
+
+    def test_other_roles_still_need_a_real_password(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(
+            '/api/staff-users/', {'username': 'acct1', 'password': '1234', 'role': StaffUser.Role.ACCOUNTANT},
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_login_reports_must_set_pin_and_change_clears_it(self):
+        response = self.client.post('/api/auth/login/', {'username': 'pin_cashier', 'password': '1234'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['must_set_pin'])
+        self.client.force_authenticate(self.cashier)
+        response = self.client.post('/api/auth/change-password/', {'current_password': '1234', 'new_password': '5821'})
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.client.force_authenticate(None)
+        self.assertEqual(
+            self.client.post('/api/auth/login/', {'username': 'pin_cashier', 'password': '1234'}).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        response = self.client.post('/api/auth/login/', {'username': 'pin_cashier', 'password': '5821'})
+        self.assertFalse(response.data['must_set_pin'])
+
+    def test_cashier_cannot_change_to_a_long_password(self):
+        self.client.force_authenticate(self.cashier)
+        response = self.client.post(
+            '/api/auth/change-password/', {'current_password': '1234', 'new_password': 'a-long-password-1'},
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_locks_after_five_failures_and_owner_unlocks(self):
+        for _ in range(5):
+            self.client.post('/api/auth/login/', {'username': 'pin_cashier', 'password': '0000'})
+        # Even the right PIN is refused while locked.
+        response = self.client.post('/api/auth/login/', {'username': 'pin_cashier', 'password': '1234'})
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.client.force_authenticate(self.owner)
+        listing = self.client.get('/api/staff-users/')
+        rows = listing.data['results'] if isinstance(listing.data, dict) else listing.data
+        self.assertTrue(next(r for r in rows if r['username'] == 'pin_cashier')['is_locked'])
+        self.assertEqual(self.client.post(f'/api/staff-users/{self.cashier.id}/unlock/').status_code, 204)
+        self.client.force_authenticate(None)
+        response = self.client.post('/api/auth/login/', {'username': 'pin_cashier', 'password': '1234'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+
+class MultipleAccountCodesTests(APITestCase):
+    """A player can hold several account codes (added 2026-12-12)."""
+
+    def setUp(self):
+        self.owner = StaffUser.objects.create_user(username='mac_owner', password='x', role=StaffUser.Role.OWNER)
+        self.cashier = StaffUser.objects.create_user(username='mac_cashier', password='x', role=StaffUser.Role.CASHIER)
+        self.player = Player.objects.create(account_code='M 1', display_name='Multi Mia')
+        self.primary = AccountCode.objects.create(
+            code='M 1', account_number='8000000001', account_name='M 1', linked_player=self.player,
+        )
+        self.spare = AccountCode.objects.create(code='M 2', account_number='8000000002', account_name='M 2')
+        self.spare2 = AccountCode.objects.create(code='M 3', account_number='8000000003', account_name='M 3')
+        self.client.force_authenticate(self.owner)
+
+    def test_links_next_free_code_and_lists_all_codes(self):
+        response = self.client.post(f'/api/players/{self.player.id}/link-account-code/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data['account_codes'], ['M 1', 'M 2'])
+        self.assertEqual(response.data['account_code'], 'M 1')  # primary unchanged
+        self.spare.refresh_from_db()
+        self.assertEqual(self.spare.linked_player_id, self.player.id)
+
+    def test_links_a_chosen_code_and_rejects_one_already_taken(self):
+        ok = self.client.post(f'/api/players/{self.player.id}/link-account-code/', {'account_code_id': self.spare2.id})
+        self.assertEqual(ok.status_code, status.HTTP_200_OK)
+        again = self.client.post(f'/api/players/{self.player.id}/link-account-code/', {'account_code_id': self.spare2.id})
+        self.assertEqual(again.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_empty_pool_is_a_clear_error(self):
+        AccountCode.objects.filter(linked_player__isnull=True).delete()
+        response = self.client.post(f'/api/players/{self.player.id}/link-account-code/')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_cashier_cannot_link(self):
+        self.client.force_authenticate(self.cashier)
+        response = self.client.post(f'/api/players/{self.player.id}/link-account-code/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_editing_a_secondary_code_leaves_the_primary_alone(self):
+        self.client.post(f'/api/players/{self.player.id}/link-account-code/')
+        response = self.client.patch(f'/api/account-codes/{self.spare.id}/', {'code': 'M 2B'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.player.refresh_from_db()
+        self.assertEqual(self.player.account_code, 'M 1')
+
+    def test_payment_on_one_code_locks_only_that_code(self):
+        from gaming.models import Transaction
+
+        self.client.post(f'/api/players/{self.player.id}/link-account-code/')
+        Transaction.objects.create(
+            player=self.player, type=Transaction.Type.PAYMENT_TRANSFER, amount=Decimal(1000),
+            channel=Transaction.Channel.TRANSFER_DVA, recorded_by=None, account_code=self.primary,
+        )
+        listing = {r['id']: r for r in self.client.get('/api/account-codes/').data}
+        self.assertTrue(listing[self.primary.id]['is_locked'])
+        self.assertFalse(listing[self.spare.id]['is_locked'])
+
+    def test_older_payment_without_a_code_locks_every_code_of_the_player(self):
+        from gaming.models import Transaction
+
+        self.client.post(f'/api/players/{self.player.id}/link-account-code/')
+        Transaction.objects.create(
+            player=self.player, type=Transaction.Type.PAYMENT_CASH, amount=Decimal(500),
+            channel=Transaction.Channel.CASHIER, recorded_by=self.owner,
+        )
+        listing = {r['id']: r for r in self.client.get('/api/account-codes/').data}
+        self.assertTrue(listing[self.primary.id]['is_locked'])
+        self.assertTrue(listing[self.spare.id]['is_locked'])

@@ -102,7 +102,32 @@ export function refreshSession(): Promise<string | null> {
   return refreshPromise;
 }
 
+// In-flight request count, so the UI can show a visible "working…" indicator
+// (added 2026-12-12). Subscribers are told whenever it changes.
+let pendingRequests = 0;
+const activityListeners = new Set<(pending: number) => void>();
+export function subscribeActivity(fn: (pending: number) => void) {
+  activityListeners.add(fn);
+  fn(pendingRequests);
+  return () => {
+    activityListeners.delete(fn);
+  };
+}
+function bumpPending(delta: number) {
+  pendingRequests = Math.max(0, pendingRequests + delta);
+  activityListeners.forEach((fn) => fn(pendingRequests));
+}
+
 async function request<T>(method: string, path: string, body?: unknown, params?: Record<string, unknown>): Promise<T> {
+  bumpPending(1);
+  try {
+    return await requestInner<T>(method, path, body, params);
+  } finally {
+    bumpPending(-1);
+  }
+}
+
+async function requestInner<T>(method: string, path: string, body?: unknown, params?: Record<string, unknown>): Promise<T> {
   let url = path;
   if (params) {
     const qs = Object.entries(params)
