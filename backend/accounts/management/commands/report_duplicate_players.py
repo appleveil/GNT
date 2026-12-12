@@ -9,7 +9,9 @@ def find_duplicate_active_names():
     from accounts.models import Player
 
     groups = defaultdict(list)
-    for player in Player.objects.filter(is_active=True).order_by('id'):
+    # .only(): this runs BEFORE accounts.0011, so it must not select columns that migration adds (creation_key).
+    qs = Player.objects.filter(is_active=True).only('id', 'display_name', 'account_code', 'created_at').order_by('id')
+    for player in qs:
         groups[' '.join(player.display_name.lower().split())].append(player)
     return {name: players for name, players in groups.items() if len(players) > 1}
 
