@@ -2834,6 +2834,9 @@ encryption are Phases 3-4).
   (needs `vite-plugin-pwa`), skeleton screens, Railway region (ops).
 - Tests: accounts/gaming/payments suites; mobile `tsc` and web `vite build` clean.
 
+## Platform updates: Phase 3 (2026-12-12)
+Built: platform portal (Django admin on the public schema), club provisioning via Celery, suspension, per-club plans/features, nightly stats rollup. Not built: PostHog/Sentry client analytics (needs a key and a privacy decision), a Vue portal, per-club Paystack keys (Phase 4, with encryption), wildcard subdomains and a mobile club-code field. Railway needs a running Celery worker (and beat, for stats) and the pre-deploy command `python manage.py migrate_schemas`.
+
 ## 3. Design decisions
 
 - **Owner/Accountant/Platform-Admin frontend: same Vue app** as Cashier, with role-gated routes+nav (mirrors how Leyyow Affiliates admin is structured — one app, many roles) — not a separate app/build. Cashier's own stores/axios setup already generalize cleanly for this.

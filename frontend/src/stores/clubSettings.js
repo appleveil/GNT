@@ -11,7 +11,7 @@
  * whoever can edit them. Mirrors stores/gameDay.js's own shape.
  */
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import api from '@/api/axios'
 import { useToast } from '@/composables/useToast'
 
@@ -37,5 +37,12 @@ export const useClubSettingsStore = defineStore('clubSettings', () => {
     }
   }
 
-  return { current, loading, fetchCurrent }
+  // Platform plan features (2026-12-12). A missing key / not-yet-loaded settings
+  // means ON — the backend is the real gate, this only hides the UI.
+  const features = computed(() => current.value?.features || {})
+  function featureOn(key) {
+    return features.value[key] !== false
+  }
+
+  return { current, loading, features, featureOn, fetchCurrent }
 })

@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import Player, StaffUser
+from tenants.features import RequiresFeature, club_features, feature_enabled
 from accounts.permissions import IsCashierOrOwner, IsFloorManagerOrOwner, IsOwner, IsOwnerOrAccountant
 
 from . import selectors, services
@@ -351,6 +352,15 @@ class TableViewSet(viewsets.ModelViewSet):
         )
 
 
+def _settings_payload(settings_obj):
+    """Club settings plus the platform's `features` map (read-only; set from the portal)."""
+    from django.db import connection
+
+    data = dict(ClubSettingsSerializer(settings_obj).data)
+    data['features'] = club_features(connection.tenant) if hasattr(connection.tenant, 'plan') else {}
+    return data
+
+
 class ClubSettingsView(APIView):
     """
     Singleton settings resource (see ClubSettings.load()) — added
@@ -381,7 +391,7 @@ class ClubSettingsView(APIView):
         return [IsFloorManagerOrOwner()]
 
     def get(self, request):
-        return Response(ClubSettingsSerializer(ClubSettings.load()).data)
+        return Response(_settings_payload(ClubSettings.load()))
 
     def patch(self, request):
         if request.user.role != StaffUser.Role.OWNER:
@@ -399,7 +409,7 @@ class ClubSettingsView(APIView):
             f'Changed club settings: {", ".join(sorted(request.data.keys()))}',
             details=dict(request.data),
         )
-        return Response(serializer.data)
+        return Response(_settings_payload(serializer.instance))
 
 
 class ClubBankAccountViewSet(viewsets.ModelViewSet):
@@ -422,8 +432,8 @@ class ClubBankAccountViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
-            return [IsAuthenticated()]
-        return [IsOwner()]
+            return [IsAuthenticated(), RequiresFeature('club_banks')()]
+        return [IsOwner(), RequiresFeature('club_banks')()]
 
     def _log(self, verb, account):
         log_activity(
@@ -643,7 +653,7 @@ class DealTransferView(APIView):
     linked-pair Transaction rows this creates.
     """
 
-    permission_classes = [IsOwner]
+    permission_classes = [IsOwner, RequiresFeature('deals')]
 
     def post(self, request):
         serializer = DealTransferSerializer(data=request.data)
@@ -673,7 +683,7 @@ class ActiveProfitSplitArrangementsView(APIView):
     informational there, not the Deal action itself (still Owner-only).
     """
 
-    permission_classes = [IsOwnerOrAccountant]
+    permission_classes = [IsOwnerOrAccountant, RequiresFeature('deals')]
 
     def get(self, request):
         arrangements = list(ProfitSplitArrangement.objects.filter(is_active=True))
@@ -696,7 +706,7 @@ class ProfitSplitArrangementView(APIView):
     player — see gaming.services.create_profit_split_arrangement.
     """
 
-    permission_classes = [IsOwner]
+    permission_classes = [IsOwner, RequiresFeature('deals')]
 
     def post(self, request):
         serializer = CreateProfitSplitArrangementSerializer(data=request.data)
@@ -708,7 +718,7 @@ class ProfitSplitArrangementView(APIView):
 class PlayerProfitSplitStatusView(APIView):
     """The player's current active arrangement plus its live cumulative figures — Owner-only."""
 
-    permission_classes = [IsOwner]
+    permission_classes = [IsOwner, RequiresFeature('deals')]
 
     def get(self, request, player_pk):
         player = get_object_or_404(Player, pk=player_pk)
@@ -732,7 +742,7 @@ class ProfitSplitArrangementStatusView(APIView):
     reference an arrangement that's since been replaced or ended.
     """
 
-    permission_classes = [IsOwner]
+    permission_classes = [IsOwner, RequiresFeature('deals')]
 
     def get(self, request, pk):
         arrangement = get_object_or_404(ProfitSplitArrangement, pk=pk)
@@ -743,7 +753,7 @@ class ProfitSplitArrangementStatusView(APIView):
 class DeactivateProfitSplitArrangementView(APIView):
     """Owner-only — ends an arrangement early. See gaming.services.deactivate_profit_split_arrangement."""
 
-    permission_classes = [IsOwner]
+    permission_classes = [IsOwner, RequiresFeature('deals')]
 
     def post(self, request, pk):
         arrangement = get_object_or_404(ProfitSplitArrangement, pk=pk)
@@ -758,7 +768,7 @@ class DealsLedgerView(APIView):
     gaming.selectors.deals_ledger_summary.
     """
 
-    permission_classes = [IsOwner]
+    permission_classes = [IsOwner, RequiresFeature('deals')]
 
     def get(self, request):
         rows = selectors.deals_ledger_summary()
@@ -772,7 +782,7 @@ class DealsLedgerDetailView(APIView):
     gaming.selectors.deals_ledger_detail.
     """
 
-    permission_classes = [IsOwner]
+    permission_classes = [IsOwner, RequiresFeature('deals')]
 
     def get(self, request, game_day_id):
         game_day = get_object_or_404(GameDay, pk=game_day_id)

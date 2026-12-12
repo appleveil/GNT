@@ -14,6 +14,8 @@ function initials(name: string) {
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
 }
 
+import { useFeatures } from '../hooks/useFeatures';
+
 export default function AccountMenu({
   name,
   roleLabel,
@@ -28,6 +30,7 @@ export default function AccountMenu({
   onLogout: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const { featureOn } = useFeatures();
   const [changingPassword, setChangingPassword] = useState(false);
   const insets = useSafeAreaInsets();
 
@@ -57,9 +60,11 @@ export default function AccountMenu({
               </Text>
               <Text style={styles.role}>{roleLabel}</Text>
             </View>
-            <Pressable style={styles.item} onPress={() => choose(onActivityLog)}>
-              <Text style={styles.itemText}>Activity log</Text>
-            </Pressable>
+            {featureOn('activity_log') && (
+              <Pressable style={styles.item} onPress={() => choose(onActivityLog)}>
+                <Text style={styles.itemText}>Activity log</Text>
+              </Pressable>
+            )}
             <Pressable style={[styles.item, styles.itemBorder]} onPress={() => choose(onSettings)}>
               <Text style={styles.itemText}>Settings</Text>
             </Pressable>

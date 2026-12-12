@@ -892,13 +892,30 @@ def _compute_profit_split_return(player, game_day, amount):
     return house_portion, arrangement
 
 
+def _require_feature_for_type(type):
+    """Platform plan check (2026-12-12): Deals and Tips can be switched off per club."""
+    from tenants.features import feature_enabled
+
+    needs = {
+        Transaction.Type.PAYMENT_DEAL: 'deals', Transaction.Type.WRITE_OFF: 'deals', Transaction.Type.TIP: 'tips',
+    }.get(type)
+    if needs and not feature_enabled(needs):
+        raise AuthorizationError("This isn't included in your club's plan.")
+
+
 def _validate_received_into(type, received_into):
     """
     Transfer/POS payments must say which club bank account they landed in
     (added 2026-12-12) — but only once the Owner has set one up for that
     method, so a club that hasn't configured banks keeps working as before.
     """
+    from tenants.features import feature_enabled
+
     flag = {Transaction.Type.PAYMENT_TRANSFER: 'for_transfer', Transaction.Type.PAYMENT_POS: 'for_pos'}.get(type)
+    if flag is not None and not feature_enabled('club_banks'):
+        if received_into is not None:
+            raise InvalidStateError("Receiving banks aren't included in your club's plan.")
+        return
     if flag is None:
         if received_into is not None:
             raise InvalidStateError('A receiving bank only applies to Transfer and POS payments.')
@@ -958,6 +975,7 @@ def record_transaction(
     against player_balance (lifetime), not player_game_day_balance, since a
     write-off is a general debt-relief tool, not scoped to one night's play.
     """
+    _require_feature_for_type(type)
     _require_open_game_day(game_day, type)
     _validate_received_into(type, received_into)
     if type == Transaction.Type.WRITE_OFF:

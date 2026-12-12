@@ -614,7 +614,7 @@ async function removeClubBank(b) {
     </div>
 
     <template v-if="auth.user?.role === 'OWNER'">
-      <div class="card section-card">
+      <div v-if="clubSettings.featureOn('club_banks')" class="card section-card">
         <div class="section-title">Receiving bank accounts</div>
         <p class="section-note">
           Where Transfer and POS payments land. Cashiers pick one when recording those payments, so each day's money can be matched to a bank statement.

@@ -9,6 +9,7 @@ import PayoutsScreen from '../screens/PayoutsScreen';
 import PlayersStack from './PlayersStack';
 import DealsStack from './DealsStack';
 import LedgersStack from './LedgersStack';
+import { useFeatures } from '../hooks/useFeatures';
 import { PayoutBadgeProvider, usePayoutBadge } from '../state/PayoutBadge';
 import { DealsTabIcon, HomeTabIcon, LedgersTabIcon, PayoutsTabIcon, PlayersTabIcon } from '../components/icons';
 import { colors } from '../theme/tokens';
@@ -20,6 +21,7 @@ const tabBarStyle = { backgroundColor: colors.surface, borderTopColor: colors.bo
 
 function Tabs() {
   const { count } = usePayoutBadge();
+  const { featureOn } = useFeatures();
   return (
     <Tab.Navigator
       screenOptions={{
@@ -45,7 +47,9 @@ function Tabs() {
       />
       <Tab.Screen name="PlayersTab" component={PlayersStack} options={{ title: 'Players', tabBarIcon: ({ color }) => <PlayersTabIcon color={color} /> }} />
       <Tab.Screen name="LedgersTab" component={LedgersStack} options={{ title: 'Ledgers', tabBarIcon: ({ color }) => <LedgersTabIcon color={color} /> }} />
-      <Tab.Screen name="DealsTab" component={DealsStack} options={{ title: 'Deals', tabBarIcon: ({ color }) => <DealsTabIcon color={color} /> }} />
+      {featureOn('deals') && (
+        <Tab.Screen name="DealsTab" component={DealsStack} options={{ title: 'Deals', tabBarIcon: ({ color }) => <DealsTabIcon color={color} /> }} />
+      )}
     </Tab.Navigator>
   );
 }

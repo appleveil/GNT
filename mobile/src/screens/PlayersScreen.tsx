@@ -8,6 +8,7 @@ import Sheet from '../components/Sheet';
 import { Banner, Card, Field, MoneyInput, OutlineDangerButton, PrimaryButton, SegmentedControl, TextField } from '../components/ui';
 import { api } from '../api/client';
 import { readApiError } from '../api/errors';
+import { useFeatures } from '../hooks/useFeatures';
 import { useApi } from '../hooks/useApi';
 import type { PlayersStackParamList } from '../navigation/types';
 import { colors, radii, spacing } from '../theme/tokens';
@@ -22,6 +23,7 @@ import type { Player } from '../types/api';
  * 🏦 = a bank account on file.
  */
 export default function PlayersScreen() {
+  const { featureOn } = useFeatures();
   const nav = useNavigation<NativeStackNavigationProp<PlayersStackParamList>>();
   const players = useApi<Player[]>('/players/');
   const deals = useApi<{ player: number }[]>('/deals/profit-split/active/');
@@ -181,17 +183,19 @@ export default function PlayersScreen() {
                 nav.navigate('PlayerLedger', { playerId: id });
               }}
             />
-            <Pressable
-              style={styles.secondary}
-              onPress={() => {
-                const id = selected.id;
-                setSelected(null);
-                // Pushed onto the Players stack (not the Deals tab), so Back returns here.
-                nav.navigate('DealPicker', { playerId: id });
-              }}
-            >
-              <Text style={styles.secondaryText}>Deal</Text>
-            </Pressable>
+            {featureOn('deals') && (
+              <Pressable
+                style={styles.secondary}
+                onPress={() => {
+                  const id = selected.id;
+                  setSelected(null);
+                  // Pushed onto the Players stack (not the Deals tab), so Back returns here.
+                  nav.navigate('DealPicker', { playerId: id });
+                }}
+              >
+                <Text style={styles.secondaryText}>Deal</Text>
+              </Pressable>
+            )}
             <Pressable style={styles.secondary} onPress={() => openPayment(selected)}>
               <Text style={styles.secondaryText}>Payment received</Text>
             </Pressable>

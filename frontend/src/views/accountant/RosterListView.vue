@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api/axios'
+import { useClubSettingsStore } from '@/stores/clubSettings'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { usePlainConfirm } from '@/composables/usePlainConfirm'
@@ -41,6 +42,7 @@ import PaymentReceivedModal from '@/components/shared/PaymentReceivedModal.vue'
 // convention as the "inactive" badge right next to them.
 const router = useRouter()
 const auth = useAuthStore()
+const clubSettings = useClubSettingsStore()
 const toast = useToast()
 
 const players = ref([])
@@ -53,7 +55,7 @@ async function load() {
   try {
     const [playersRes, dealsRes] = await Promise.all([
       api.get('/players/'),
-      api.get('/deals/profit-split/active/'),
+      clubSettings.featureOn('deals') ? api.get('/deals/profit-split/active/') : Promise.resolve({ data: [] }),
     ])
     players.value = playersRes.data
     activeDealPlayerIds.value = new Set(dealsRes.data.map(a => a.player))
@@ -78,7 +80,7 @@ function actionsFor(player) {
   if (!auth.isOwner) return [{ key: 'link-code', label: 'Link another code' }, { key: 'ledger', label: 'View ledger' }]
   return [
     { key: 'link-code', label: 'Link another code' },
-    { key: 'deal', label: 'Deal' },
+    ...(clubSettings.featureOn('deals') ? [{ key: 'deal', label: 'Deal' }] : []),
     { key: 'payment', label: 'Payment received' },
     { key: 'credit-limit', label: 'Credit limit' },
     { key: 'ledger', label: 'View ledger' },

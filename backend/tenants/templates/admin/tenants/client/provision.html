@@ -1,0 +1,8 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<form method="post">{% csrf_token %}
+  {{ form.as_p }}
+  <p>A temporary Owner password is generated and shown once after you submit. The club is created in the background — check <em>Provision jobs</em> for its status.</p>
+  <input type="submit" value="Create club" class="default">
+</form>
+{% endblock %}

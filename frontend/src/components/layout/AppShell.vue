@@ -116,7 +116,7 @@ const tabs = computed(() => {
   if (role === 'FLOOR_MANAGER') {
     return [
       { name: 'masseuses', label: 'Masseuses', path: '/masseuses' },
-      { name: 'activity-log', label: 'Activity log', path: '/activity' },
+      ...(clubSettings.featureOn('activity_log') ? [{ name: 'activity-log', label: 'Activity log', path: '/activity' }] : []),
       { name: 'club-settings', label: 'Settings', path: '/settings' },
     ]
   }
@@ -139,7 +139,7 @@ const tabs = computed(() => {
         // top-level tab (per explicit request) — it's no longer listed
         // separately below.
         ...(role === 'OWNER' ? [
-          { name: 'ledgers-deals', label: 'Deals', path: '/ledgers/deals' },
+          ...(clubSettings.featureOn('deals') ? [{ name: 'ledgers-deals', label: 'Deals', path: '/ledgers/deals' }] : []),
           { name: 'ledgers-main-account', label: 'Main Account', path: '/ledgers/main-account' },
         ] : []),
       ],
@@ -215,7 +215,7 @@ async function doLogout() {
 const cashierMenuItems = computed(() => {
   const items = []
   if (gameDay.isOpen && canCloseGameDay.value) items.push({ key: 'close-game-day', label: 'Close Game-Day' })
-  items.push({ key: 'activity-log', label: 'Activity log' })
+  if (clubSettings.featureOn('activity_log')) items.push({ key: 'activity-log', label: 'Activity log' })
   items.push({ key: 'change-password', label: 'Change password' })
   items.push({ key: 'logout', label: 'Log out' })
   return items

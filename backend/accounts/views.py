@@ -16,6 +16,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 
 from gaming import selectors
 from gaming.activity import log_activity
+from tenants.features import RequiresFeature
 from gaming.models import ActivityLog
 
 from .models import AccountCode, FloorManager, Player, PlayerBankAccount, StaffMember, StaffUser
@@ -529,7 +530,7 @@ class ActivityLogView(ListAPIView):
 
     serializer_class = ActivityLogSerializer
     pagination_class = ActivityLogPagination
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, RequiresFeature('activity_log')]
 
     def get_queryset(self):
         qs = selectors.visible_activity(self.request.user)

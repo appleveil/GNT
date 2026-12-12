@@ -1,0 +1,13 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>Totals since {{ since }} from the nightly stats rollup. Counts and amounts only — no player names.</p>
+<table>
+  <thead><tr><th>Club</th><th>Plan</th><th>Active</th><th>Days of data</th><th>Game-days closed</th><th>New players</th><th>Entries</th><th>Voids / 100</th><th>Failed payouts</th><th>Logins</th><th>Chips out</th><th>Free account codes</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td>{{ r.client.name }}</td><td>{{ r.client.plan }}</td><td>{{ r.client.is_active|yesno:"yes,suspended" }}</td><td>{{ r.days_with_stats }}</td><td>{{ r.game_days }}</td><td>{{ r.new_players }}</td><td>{{ r.entries }}</td><td>{{ r.void_rate }}</td><td>{{ r.payouts_failed }}</td><td>{{ r.logins }}</td><td>{{ r.chips_out }}</td><td>{{ r.codes_free }}</td></tr>
+  {% empty %}<tr><td colspan="12">No clubs yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

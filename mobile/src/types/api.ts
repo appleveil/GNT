@@ -94,6 +94,8 @@ export type ClubSettings = {
   auto_issue_buy_in_on_seating: boolean;
   /** Which result the Deals list shows: the present deal only, or every deal the player has had. */
   deals_list_scope: 'CURRENT' | 'LIFETIME';
+  /** Platform plan features (read-only; set from the platform portal). A missing key means on. */
+  features?: Record<string, boolean>;
 };
 
 export type ConversionRate = {

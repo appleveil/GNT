@@ -76,6 +76,8 @@ MIDDLEWARE = [
     # and switches the DB connection to that club's schema before any
     # other middleware or view code runs.
     'django_tenants.middleware.main.TenantMainMiddleware',
+    # Blocks suspended clubs (2026-12-12).
+    'tenants.middleware.SuspendedClubMiddleware',
     # Compress API responses (2026-12-12) — a big win on slow mobile data.
     'django.middleware.gzip.GZipMiddleware',
     'django.middleware.security.SecurityMiddleware',
@@ -89,6 +91,8 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'lpc_backend.urls'
+# The public schema (platform portal host) serves the admin only — a club's API has no tables there.
+PUBLIC_SCHEMA_URLCONF = 'lpc_backend.urls_public'
 
 TEMPLATES = [
     {
@@ -173,5 +177,11 @@ CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_TRACK_STARTED = True
+# Nightly per-club stats rollup for the platform portal (2026-12-12).
+from celery.schedules import crontab  # noqa: E402
+
+CELERY_BEAT_SCHEDULE = {
+    'collect-daily-club-stats': {'task': 'tenants.tasks.collect_daily_stats', 'schedule': crontab(hour=2, minute=0)},
+}
 
 CORS_ALLOW_HEADERS = list(default_headers)

@@ -186,3 +186,10 @@ erDiagram
   - New `ClubBankAccount` (the club's own Transfer/POS receiving banks) and `Transaction.received_into` (required for Transfer/POS once an active account exists for that method).
   - `AccountCode.linked_player` is now a ForeignKey (`related_name='account_codes'`), so a player can hold several codes; `Player.account_code` remains the primary one. `Transaction.account_code` (nullable) records which code a deposit arrived on; an older payment with no code still locks every code its player has.
 
+
+## Phase 3 platform changes (2026-12-12)
+- `tenants.Client` (public schema): `plan` (full/standard/basic) and `feature_overrides` (JSON). Features live in `tenants/features.py`: deals, tips, club_banks, activity_log. A missing key means ON. Enforced by `RequiresFeature(key)` on views and `_require_feature_for_type` in `record_transaction`; `/club-settings/` returns a read-only `features` map.
+- `tenants.ProvisionJob` (public): one "create a club" request, run by the Celery task `tenants.tasks.provision_club`. The temporary Owner password is never stored.
+- `tenants.ClubDailyStats` (public): one row per club per day, counts and totals only, written nightly (02:00) by `collect_daily_stats`.
+- `SuspendedClubMiddleware` blocks every request to a club with `is_active=False`.
+- The public schema serves only the Django admin (`PUBLIC_SCHEMA_URLCONF`): create club, suspend/reactivate, reset the Owner's password, re-run migrations, platform overview.

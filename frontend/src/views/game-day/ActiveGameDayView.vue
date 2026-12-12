@@ -425,7 +425,7 @@ const N = n => `₦${Number(n).toLocaleString()}`
             <span class="general-btn-title">Rake</span>
             <span class="general-btn-sub">end of day</span>
           </button>
-          <button class="general-btn" type="button" @click="openEntry('TIP', null)">
+          <button v-if="clubSettings.featureOn('tips')" class="general-btn" type="button" @click="openEntry('TIP', null)">
             <span class="general-btn-title">Tip</span>
             <span class="general-btn-sub">end of day</span>
           </button>
