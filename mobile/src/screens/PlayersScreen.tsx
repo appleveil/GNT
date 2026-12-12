@@ -62,7 +62,7 @@ export default function PlayersScreen() {
     const q = search.trim().toLowerCase();
     const all = players.data ?? [];
     if (!q) return all;
-    return all.filter((p) => (p.account_codes ?? [p.account_code]).some((c) => c.toLowerCase().includes(q)) || p.display_name.toLowerCase().includes(q));
+    return all.filter((p) => (p.account_codes ?? [p.account_code]).some((c) => c.toLowerCase().includes(q)) || p.display_name.toLowerCase().includes(q) || (p.card_number ?? '').toLowerCase().includes(q));
   }, [players.data, search]);
 
   function openLimit(p: Player) {

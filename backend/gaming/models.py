@@ -34,8 +34,24 @@ class Game(models.Model):
     is_active = models.BooleanField(default=True)
     max_players = models.PositiveSmallIntegerField(default=9)
 
+    class Kind(models.TextChoices):
+        POKER = 'POKER', 'Live poker'
+        TABLE_GAME = 'TABLE_GAME', 'Table game'
+        SLOTS = 'SLOTS', 'Slots'
+        OTHER = 'OTHER', 'Other'
+
+    # Added 2026-12-12 (multi-game nights). Credit limits and Deals apply to
+    # POKER only; every other kind buys chips only from money the player has.
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.POKER)
+    # Chips can be moved between two games only when they share a chip_set.
+    chip_set = models.CharField(max_length=40, default='standard')
+
     def __str__(self):
         return self.name
+
+    @property
+    def is_poker(self):
+        return self.kind == self.Kind.POKER
 
 
 class Table(models.Model):
@@ -233,6 +249,10 @@ class GameDay(models.Model):
     # is never the authorizer, under any circumstance. Nullable because a Floor
     # Manager PIN authorizes the open without any StaffUser row to point to —
     # see opened_by_floor_manager, and CONCEPT.md's "Open Game-Day flow."
+    # The club night this game-day belongs to (a game-day opened before 12:00
+    # local counts as the previous night). Set by services.open_game_day; the
+    # nightly credit limit and night-level reports group on it.
+    night = models.DateField(null=True, blank=True, db_index=True)
     opened_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
         related_name='game_days_opened', limit_choices_to={'role': StaffUser.Role.OWNER},
@@ -250,8 +270,33 @@ class GameDay(models.Model):
         FloorManager, on_delete=models.PROTECT, null=True, blank=True, related_name='game_days_closed',
     )
 
+    class Meta:
+        constraints = [
+            # One OPEN game-day per table (several tables may be open at once).
+            models.UniqueConstraint(
+                fields=['table'], condition=models.Q(status='OPEN'), name='one_open_game_day_per_table',
+            ),
+        ]
+
     def __str__(self):
         return f'Game-day {self.number}'
+
+    @property
+    def is_poker(self):
+        # A game-day with no game (older rows) is treated as poker.
+        return self.game is None or self.game.is_poker
+
+
+class CashierAssignment(models.Model):
+    """
+    Which open game-day a Cashier is working right now (added 2026-12-12). One
+    row per cashier, set by the server when they pick a game; a Cashier can be
+    on only one game at a time. Cleared when that game-day closes.
+    """
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='game_assignment')
+    game_day = models.ForeignKey(GameDay, on_delete=models.CASCADE, related_name='assigned_cashiers')
+    assigned_at = models.DateTimeField(auto_now=True)
 
 
 class GameDayPlayer(models.Model):
@@ -500,6 +545,13 @@ class Transaction(models.Model):
         # See gaming.services.record_deal_transfer.
         DEAL_TRANSFER_OUT = 'DEAL_TRANSFER_OUT', 'Deal transfer (out)'
         DEAL_TRANSFER_IN = 'DEAL_TRANSFER_IN', 'Deal transfer (in)'
+        # Added 2026-12-12 — a player's chips moving between two open games.
+        # Always a linked pair (Transaction.linked_transaction), written by
+        # services.move_between_tables: OUT counts as chips returned at the
+        # source game-day (a credit), IN as chips issued at the destination (a
+        # debit), so the player's overall balance doesn't change.
+        TABLE_MOVE_OUT = 'TABLE_MOVE_OUT', 'Moved to another table'
+        TABLE_MOVE_IN = 'TABLE_MOVE_IN', 'Moved from another table'
         # Added 2026-09-20 — "Deals" Profit Split's stake side: the house's
         # own contribution toward a buy-in. Revised 2026-09-28: now a real
         # credit against the player (see selectors.CREDIT_TYPES) — was
@@ -703,6 +755,9 @@ class Transaction(models.Model):
     profit_split_arrangement = models.ForeignKey(
         ProfitSplitArrangement, on_delete=models.PROTECT, null=True, blank=True, related_name='transactions',
     )
+
+    # TABLE_MOVE_IN only: set when the destination cashier accepts the arrival.
+    arrival_confirmed_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
 

@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -85,8 +87,57 @@ class GameDayViewSet(viewsets.ReadOnlyModelViewSet):
     def current(self, request):
         """The currently open game-day, or null — added 2026-09-14 so the frontend
         doesn't have to fetch the whole history just to find today's."""
-        game_day = selectors.current_open_game_day()
+        # A Cashier gets the game they picked (or the only open one); everyone
+        # else the most recently opened — what single-table clubs always had.
+        game_day = selectors.active_game_day_for(request.user)
         return Response(GameDaySerializer(game_day).data if game_day else None)
+
+    @action(detail=False, methods=['get'], url_path='open-games')
+    def open_games(self, request):
+        """Every open game-day — the Cashier's "Choose your game" list and the Owner's switcher (2026-12-12)."""
+        mine = selectors.assigned_game_day(request.user) if request.user.role == StaffUser.Role.CASHIER else None
+        return Response({
+            'results': GameDaySerializer(selectors.open_game_days(), many=True).data,
+            'assigned': mine.pk if mine else None,
+        })
+
+    @action(detail=True, methods=['post'], url_path='work-here')
+    def work_here(self, request, pk=None):
+        """A Cashier picks the game they are working (one at a time)."""
+        if request.user.role != StaffUser.Role.CASHIER:
+            return Response({'detail': 'Only a Cashier picks a game.'}, status=status.HTTP_403_FORBIDDEN)
+        game_day = services.assign_cashier_to_game_day(request.user, self.get_object())
+        return Response(GameDaySerializer(game_day).data)
+
+    @action(detail=True, methods=['post'])
+    def move(self, request, pk=None):
+        """Move a player's chips from this game to another open game (same chips only)."""
+        source = self.get_object()
+        player = get_object_or_404(Player, pk=request.data.get('player'))
+        destination = get_object_or_404(GameDay, pk=request.data.get('destination'))
+        try:
+            amount = Decimal(str(request.data.get('amount')))
+        except Exception:
+            return Response({'detail': 'Enter the amount of chips moved.'}, status=status.HTTP_400_BAD_REQUEST)
+        out_txn, in_txn = services.move_between_tables(
+            source, destination, player, amount, request.user, notes=request.data.get('notes', '') or '',
+        )
+        return Response({'out': TransactionSerializer(out_txn).data, 'in': TransactionSerializer(in_txn).data},
+                        status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'], url_path='accept-arrival')
+    def accept_arrival(self, request, pk=None):
+        game_day = self.get_object()
+        txn = get_object_or_404(Transaction, pk=request.data.get('transaction'), game_day=game_day)
+        return Response(TransactionSerializer(services.accept_arrival(txn, request.user)).data)
+
+    @action(detail=True, methods=['post'], url_path='send-back')
+    def send_back(self, request, pk=None):
+        game_day = self.get_object()
+        txn = get_object_or_404(Transaction, pk=request.data.get('transaction'), game_day=game_day)
+        return Response(TransactionSerializer(
+            services.send_back_arrival(txn, request.user, request.data.get('reason', ''))
+        ).data)
 
     @action(detail=False, methods=['post'])
     def open(self, request):
@@ -308,7 +359,7 @@ class GameDayViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(GameDaySeatedPlayerSerializer(seat).data)
 
 
-class GameViewSet(viewsets.ReadOnlyModelViewSet):
+class GameViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet):
     """
     Read-only — step one of the "Start game-day" flow (added 2026-09-21).
     Owner-managed CRUD is explicitly parked for later; rows are seeded via
@@ -317,7 +368,10 @@ class GameViewSet(viewsets.ReadOnlyModelViewSet):
 
     queryset = Game.objects.filter(is_active=True).order_by('name')
     serializer_class = GameSerializer
-    permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'patch', 'head', 'options']  # PATCH: kind / chip_set only (Owner)
+
+    def get_permissions(self):
+        return [IsAuthenticated()] if self.request.method in ('GET', 'HEAD', 'OPTIONS') else [IsOwner()]
 
 
 class TableViewSet(viewsets.ModelViewSet):

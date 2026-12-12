@@ -8,6 +8,9 @@ import VoidEntryModal from '@/components/shared/VoidEntryModal.vue'
 import LedgerTable from '@/components/shared/LedgerTable.vue'
 import AddPlayerModal from '@/components/shared/AddPlayerModal.vue'
 import StartGameDayModal from '@/components/shared/StartGameDayModal.vue'
+import ChooseGame from '@/components/shared/ChooseGame.vue'
+import MoveTableModal from '@/components/shared/MoveTableModal.vue'
+import ArrivalsBanner from '@/components/shared/ArrivalsBanner.vue'
 import PlayerBankAccountModal from '@/components/shared/PlayerBankAccountModal.vue'
 import { canVoidTransaction } from '@/utils/canVoid'
 import { currentPlayerBalance } from '@/utils/nettedPayout'
@@ -24,6 +27,17 @@ const opening = ref(false)
 const openError = ref('')
 
 const startFlowOpen = ref(false)
+const switchOpen = ref(false)
+const moveFor = ref(null) // player being moved to another table
+const canMove = computed(
+  () => gameDay.openGames.some(g => g.id !== gameDay.current?.id && g.chip_set === gameDay.current?.chip_set),
+)
+const canOpenAnother = computed(() => clubSettings.featureOn('multi_table') && !gameDay.isCashier)
+function onMoved() {
+  moveFor.value = null
+  selectedPlayerId.value = null
+  loadPlayers()
+}
 const startFlowNumber = ref(null)
 
 async function nextGameDayNumber() {
@@ -401,7 +415,9 @@ const N = n => `₦${Number(n).toLocaleString()}`
 
 <template>
   <div>
-    <div v-if="!gameDay.isOpen" class="card empty-state">
+    <ChooseGame v-if="gameDay.needsPick" />
+
+    <div v-else-if="!gameDay.isOpen" class="card empty-state">
       <div class="eyebrow">No Game-Day Open</div>
       <p class="muted">Open a game-day to start seating players and recording activity.</p>
       <p v-if="openError" class="form-error">{{ openError }}</p>
@@ -411,6 +427,17 @@ const N = n => `₦${Number(n).toLocaleString()}`
     </div>
 
     <template v-else>
+      <div v-if="gameDay.hasSeveralOpen || canOpenAnother" class="game-bar">
+        <span class="game-bar-name">{{ gameDay.gameLabel(gameDay.current) }}</span>
+        <button v-if="gameDay.hasSeveralOpen" class="btn btn--secondary" type="button" @click="switchOpen = !switchOpen">
+          Switch game
+        </button>
+        <button v-if="canOpenAnother" class="btn btn--secondary" type="button" :disabled="opening" @click="onOpenGameDay">
+          Open another game
+        </button>
+      </div>
+      <ChooseGame v-if="switchOpen" title="Switch game" @picked="switchOpen = false" />
+      <ArrivalsBanner @changed="loadPlayers" />
       <div class="section general-section">
         <div class="lbl">
           {{ activeCount }} active &middot; {{ maxSeats - activeCount }} seats free
@@ -531,6 +558,10 @@ const N = n => `₦${Number(n).toLocaleString()}`
               @click="onMoveSeatClick"
             >Move Seat</button>
             <button
+              v-if="!selectedPlayer?.left_at && canMove" class="action-btn" type="button" :disabled="!selectedPlayer"
+              @click="moveFor = selectedPlayer"
+            >Move to Table</button>
+            <button
               v-if="!selectedPlayer?.left_at" class="action-btn action-btn--warn" type="button"
               :disabled="!selectedPlayer" @click="onLeaveClick"
             >Leave Table</button>
@@ -580,6 +611,8 @@ const N = n => `₦${Number(n).toLocaleString()}`
         </div>
       </div>
     </template>
+
+    <MoveTableModal v-if="moveFor" :player="moveFor" @close="moveFor = null" @moved="onMoved" />
 
     <TransactionEntryModal
       v-if="entryModal" :type="entryModal.type" :player="entryModal.player" :game-day-id="gameDay.current.id"
@@ -933,4 +966,7 @@ const N = n => `₦${Number(n).toLocaleString()}`
 .leave-dialog .muted { margin: 6px 0 20px; }
 .leave-actions { display: flex; flex-direction: column; gap: 10px; }
 .leave-cancel { display: block; margin: 16px auto 0; }
+
+.game-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.game-bar-name { font-weight: 600; margin-right: auto; }
 </style>

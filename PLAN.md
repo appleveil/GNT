@@ -2843,3 +2843,9 @@ Built: platform portal (Django admin on the public schema), club provisioning vi
 - **New, distinct style guide** for Owner/Accountant/Platform-Admin surfaces — not reused from the Cashier's frozen "Ledger Slate" `tokens.css`, and not from Leyyow Affiliates' tokens either. Build it fresh via the `design` skill when Phase B starts, the same process the Cashier surfaces went through.
 - **Platform Admin's Integration Settings screen lives in the same Vue app**, not Django's built-in `/admin/` panel — chosen explicitly over that alternative for auth/UX consistency.
 - **Deployment target**: not yet decided (Railway, matching Leyyow Affiliates, is the likely default — confirm before Phase E).
+
+## Phase 4 — item 7: several games on one night (2026-12-12)
+
+Built: one game-day per table (several open at once), a Cashier works one game (picks it after login: `GET /game-days/open-games/`, `POST /game-days/{id}/work-here/`), one live poker seat per player per night, nightly credit limit for poker only, non-poker buy-ins from the player's own money, `move_between_tables` (source Cashier records, destination Cashier accepts or sends back; destination can't close with an unconfirmed arrival), `card_number` on players, Owner-editable game kind / chip set in Settings, `multi_table` plan feature. Web: "Choose your game", game bar + switcher, "Move to Table", arrivals banner. Mobile: types only (it lists every open game-day already).
+
+Not done: no UI to edit a player's card number (the field is in the API and matched by search); no "Record payment" shortcut on the short-balance error; item 16 (encryption) is still to build.

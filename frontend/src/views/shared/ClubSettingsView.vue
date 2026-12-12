@@ -71,6 +71,23 @@ async function loadTables() {
   }
 }
 
+// Game kind / chip set (2026-12-12, Owner only): credit limits and Deals apply to live poker only,
+// and chips can be moved between two games only when they share a chip set.
+const GAME_KINDS = [
+  { value: 'POKER', label: 'Live poker' }, { value: 'TABLE_GAME', label: 'Table game' },
+  { value: 'SLOTS', label: 'Slots' }, { value: 'OTHER', label: 'Other' },
+]
+async function saveGame(game, patch) {
+  try {
+    const { data } = await api.patch(`/games/${game.id}/`, patch)
+    Object.assign(game, data)
+    toast.success(`${game.name} updated.`)
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not update the game.').message)
+    await loadTables()
+  }
+}
+
 function gameName(gameId) {
   return games.value.find(g => g.id === gameId)?.name || '—'
 }
@@ -460,6 +477,19 @@ async function removeClubBank(b) {
       </p>
       <p v-if="tablesLoading" class="muted">Loading…</p>
       <template v-else>
+        <div v-if="auth.user?.role === 'OWNER' && games.length" class="game-kinds">
+          <div class="section-note">Games: poker has credit limits and Deals; chips move between games with the same chip set.</div>
+          <div v-for="g in games" :key="g.id" class="game-kind-row">
+            <span class="row-name">{{ g.name }}</span>
+            <select :value="g.kind" class="game-kind-input" @change="e => saveGame(g, { kind: e.target.value })">
+              <option v-for="k in GAME_KINDS" :key="k.value" :value="k.value">{{ k.label }}</option>
+            </select>
+            <input
+              :value="g.chip_set" class="game-kind-input" maxlength="40" aria-label="Chip set"
+              @change="e => e.target.value.trim() && saveGame(g, { chip_set: e.target.value.trim() })"
+            />
+          </div>
+        </div>
         <p v-if="!tables.length" class="muted">No tables yet.</p>
         <div v-for="t in tables" :key="t.id" class="table-block">
           <div class="row">
@@ -917,4 +947,7 @@ async function removeClubBank(b) {
 .lbl--muted { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-tertiary); margin-bottom: 8px; }
 .rate-row { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; font-size: 12.5px; color: var(--text-primary); }
 .rate-date { color: var(--text-tertiary); font-size: 11px; }
+.game-kinds { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.game-kind-row { display: grid; grid-template-columns: 1fr 140px 140px; gap: 8px; align-items: center; }
+.game-kind-input { height: 36px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 0 8px; background: var(--surface); }
 </style>

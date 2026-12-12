@@ -13,7 +13,7 @@ from django.db import transaction as db_transaction
 
 from accounts.models import AccountCode, Player
 from gaming.models import Transaction
-from gaming.selectors import current_open_game_day
+from gaming.selectors import player_current_game_day
 from gaming.services import record_transaction
 
 from . import paystack_client
@@ -81,7 +81,7 @@ def handle_charge_success(data: dict):
 
     txn = record_transaction(
         type=Transaction.Type.PAYMENT_TRANSFER, amount=amount_naira, recorded_by=None,
-        game_day=current_open_game_day(), player=paystack_account.player,
+        game_day=player_current_game_day(paystack_account.player), player=paystack_account.player,
         channel=Transaction.Channel.TRANSFER_DVA,
         notes=f'Webhook-captured deposit from {sender_name}',
     )

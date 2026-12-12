@@ -72,7 +72,7 @@ const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return players.value
   return players.value.filter(
-    p => (p.account_codes || [p.account_code]).some(c => c.toLowerCase().includes(q)) || p.display_name.toLowerCase().includes(q),
+    p => (p.account_codes || [p.account_code]).some(c => c.toLowerCase().includes(q)) || p.display_name.toLowerCase().includes(q) || (p.card_number || '').toLowerCase().includes(q),
   )
 })
 

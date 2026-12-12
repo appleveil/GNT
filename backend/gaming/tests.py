@@ -39,6 +39,16 @@ def _disable_payout_auto_approval():
     obj.save(update_fields=['payout_auto_approve_threshold'])
 
 
+def _open_and_assign(cashier, *args, **kwargs):
+    """Open a game-day and put the cashier on it (older fixtures leave earlier game-days open while the cashier moves on)."""
+    previous = selectors.assigned_game_day(cashier)
+    if previous is not None:  # the cashier moved on; treat the earlier game as finished
+        GameDay.objects.filter(pk=previous.pk).update(status=GameDay.Status.CLOSED, ended_at=timezone.now())
+    game_day = services.open_game_day(*args, **kwargs)
+    services.assign_cashier_to_game_day(cashier, game_day)
+    return game_day
+
+
 class LedgerMathTests(TestCase):
     """Replays the worked example from CONCEPT.md's Game-day ledger table and
     checks the computed running balance matches it line for line."""
@@ -1157,6 +1167,8 @@ class GameDaySeatingTests(APITestCase):
         winner = Player.objects.create(account_code='WWI 63', display_name='Old GD Winner')
         # A closed, older game-day debt that must NOT leak into today's figure.
         old_gd = services.open_game_day(31, timezone.now(), self.owner)
+        GameDay.objects.filter(pk=old_gd.pk).update(night=old_gd.night - timedelta(days=1))
+        old_gd.refresh_from_db()
         Transaction.objects.create(
             game_day=old_gd, player=player, type=Transaction.Type.CHIPS_OUT, amount=Decimal(200000),
             channel=Transaction.Channel.CASHIER,
@@ -1702,7 +1714,7 @@ class RakeOrTipCannotPushChipsInOverTheCeilingTests(APITestCase):
     def setUp(self):
         self.owner = StaffUser.objects.create_user(username='owner_rt', password='x', role=StaffUser.Role.OWNER)
         self.cashier = StaffUser.objects.create_user(username='cashier_rt', password='x', role=StaffUser.Role.CASHIER)
-        self.game_day = services.open_game_day(70, timezone.now(), self.owner)
+        self.game_day = _open_and_assign(self.cashier, 70, timezone.now(), self.owner)
         self.fm = FloorManager(name='Floor Boss RT', created_by=self.owner)
         self.fm.set_pin('9999')
         self.fm.save()
@@ -2483,7 +2495,7 @@ class ProfitSplitArrangementTests(APITestCase):
         self.assertEqual(selectors.player_game_day_balance(self.player, self.game_day), Decimal(-20000))
 
         # A new game-day is a fresh period — the cap refills.
-        next_game_day = services.open_game_day(71, timezone.now(), self.owner)
+        next_game_day = _open_and_assign(self.cashier, 71, timezone.now(), self.owner)
         third = services.record_transaction(
             type=Transaction.Type.CHIPS_OUT, amount=Decimal(20000), recorded_by=self.cashier,
             game_day=next_game_day, player=self.player,
@@ -2503,7 +2515,7 @@ class ProfitSplitArrangementTests(APITestCase):
         self._buy_in(20000)
         self.assertEqual(selectors.player_game_day_balance(self.player, self.game_day), Decimal(0))
 
-        gd2 = services.open_game_day(72, timezone.now(), self.owner)
+        gd2 = _open_and_assign(self.cashier, 72, timezone.now(), self.owner)
         txn2 = services.record_transaction(
             type=Transaction.Type.CHIPS_OUT, amount=Decimal(20000), recorded_by=self.cashier,
             game_day=gd2, player=self.player, floor_manager_id=self.fm.pk, floor_manager_pin='7777',
@@ -2511,7 +2523,7 @@ class ProfitSplitArrangementTests(APITestCase):
         self.assertTrue(Transaction.objects.filter(pk=txn2.pk, profit_split_arrangement__isnull=False).exists())
         self.assertEqual(selectors.player_game_day_balance(self.player, gd2), Decimal(0))
 
-        gd3 = services.open_game_day(73, timezone.now(), self.owner)
+        gd3 = _open_and_assign(self.cashier, 73, timezone.now(), self.owner)
         txn3 = services.record_transaction(
             type=Transaction.Type.CHIPS_OUT, amount=Decimal(20000), recorded_by=self.cashier,
             game_day=gd3, player=self.player, floor_manager_id=self.fm.pk, floor_manager_pin='7777',
@@ -2527,8 +2539,8 @@ class ProfitSplitArrangementTests(APITestCase):
         )
         # An empty night (player never buys in) — no stake transaction, so
         # it must not consume a reset.
-        services.open_game_day(74, timezone.now(), self.owner)
-        gd2 = services.open_game_day(75, timezone.now(), self.owner)
+        _open_and_assign(self.cashier, 74, timezone.now(), self.owner)
+        gd2 = _open_and_assign(self.cashier, 75, timezone.now(), self.owner)
         txn = services.record_transaction(
             type=Transaction.Type.CHIPS_OUT, amount=Decimal(20000), recorded_by=self.cashier,
             game_day=gd2, player=self.player, floor_manager_id=self.fm.pk, floor_manager_pin='7777',
@@ -2992,8 +3004,8 @@ class DealsLedgerTests(APITestCase):
         )
         self.cashier = StaffUser.objects.create_user(username='cashier_dl', password='x', role=StaffUser.Role.CASHIER)
         self.player = Player.objects.create(account_code='WWI DL1', display_name='Deal Player')
-        self.quiet_game_day = services.open_game_day(90, timezone.now(), self.owner)  # no Profit Split activity at all
-        self.game_day = services.open_game_day(91, timezone.now(), self.owner)
+        self.quiet_game_day = _open_and_assign(self.cashier, 90, timezone.now(), self.owner)  # no Profit Split activity at all
+        self.game_day = _open_and_assign(self.cashier, 91, timezone.now(), self.owner)
         self.fm = FloorManager(name='DL Floor Boss', created_by=self.owner)
         self.fm.set_pin('9999')
         self.fm.save()
@@ -3072,7 +3084,7 @@ class DealsLedgerTests(APITestCase):
         last_month_start = (now.replace(day=1) - timedelta(days=1)).replace(
             day=1, hour=12, minute=0, second=0, microsecond=0,
         )
-        crossing_game_day = services.open_game_day(92, last_month_start, self.owner)
+        crossing_game_day = _open_and_assign(self.cashier, 92, last_month_start, self.owner)
         crossing_opponent = Player.objects.create(account_code='WWI DL3', display_name='Crossing Opponent')
         services.record_transaction(
             type=Transaction.Type.CHIPS_OUT, amount=Decimal(2000000), recorded_by=self.cashier,
@@ -4755,7 +4767,7 @@ class ProfitSplitIndefiniteTests(APITestCase):
 
     def _open_game_day(self, started_at=None):
         self.next_number += 1
-        game_day = services.open_game_day(self.next_number, started_at or timezone.now(), self.owner)
+        game_day = _open_and_assign(self.cashier, self.next_number, started_at or timezone.now(), self.owner)
         # Chips returned can never exceed chips issued game-day-wide, so a big opponent
         # buy-in keeps cash-out figures below clear of that unrelated check.
         self._chips(Transaction.Type.CHIPS_OUT, 2000000, game_day, self.opponent)
@@ -4952,7 +4964,7 @@ class DealsListScopeTests(APITestCase):
         self._stake(self.current, 450000, 91)
 
     def _stake(self, arrangement, amount, number):
-        game_day = services.open_game_day(number, timezone.now(), self.owner)
+        game_day = _open_and_assign(self.cashier, number, timezone.now(), self.owner)
         services.record_transaction(
             type=Transaction.Type.CHIPS_OUT, amount=Decimal(amount), recorded_by=self.cashier,
             game_day=game_day, player=self.player, floor_manager_id=self.fm.pk, floor_manager_pin='5555',

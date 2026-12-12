@@ -334,7 +334,7 @@ class PlayerSerializer(serializers.ModelSerializer):
     class Meta:
         model = Player
         fields = [
-            'id', 'account_code', 'account_codes', 'display_name', 'is_active', 'created_at',
+            'id', 'account_code', 'account_codes', 'card_number', 'display_name', 'is_active', 'created_at',
             'bank_accounts', 'balance', 'chips_limit', 'chips_used_today', 'gaming_account',
         ]
         read_only_fields = ['id', 'created_at']
@@ -398,11 +398,12 @@ class PlayerSerializer(serializers.ModelSerializer):
             if self.context.get('game_day') is None:
                 return Decimal('0')
             return self.context['game_day_balances'].get(obj.id, Decimal('0'))
-        from gaming.selectors import current_open_game_day, player_game_day_balance
-        game_day = current_open_game_day()
+        from gaming.selectors import active_game_day_for, player_night_balance
+        request = self.context.get('request')
+        game_day = active_game_day_for(request.user) if request is not None else None
         if game_day is None:
             return Decimal('0')
-        return player_game_day_balance(obj, game_day)
+        return player_night_balance(obj, game_day)
 
     def _cashier_visible_balance(self, obj):
         """

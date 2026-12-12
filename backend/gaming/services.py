@@ -12,11 +12,14 @@ from django.utils import timezone
 
 from accounts.models import AccountCode, FloorManager, Player, StaffMember, StaffUser
 
+from tenants.features import feature_enabled
+
 from . import selectors
 from .activity import log_activity
 from .exceptions import AuthorizationError, InvalidStateError, MinimumPlayerTimeNotMetError, TableFullError
 from .models import (
     ActivityLog,
+    CashierAssignment,
     ClubBankAccount,
     ClubSettings,
     ConversionRate,
@@ -83,6 +86,57 @@ def _require_open_game_day(game_day, type=None):
         if last_closed is not None and last_closed.pk == game_day.pk:
             return
     raise InvalidStateError(f'Game-day {game_day.number} is closed — it cannot accept new entries.')
+
+
+def club_night(moment):
+    """The club night a moment belongs to: before 12:00 local counts as the previous night."""
+    local = timezone.localtime(moment)
+    return local.date() - timedelta(days=1) if local.hour < 12 else local.date()
+
+
+def _require_cashier_on_game_day(operator, game_day):
+    """
+    One cashier, one game (2026-12-12). A Cashier may act only on the game they
+    picked — or, if they haven't picked, on the only open game. The Owner,
+    Accountant and Floor Manager can act on any open game-day. A closed
+    game-day is left to _require_open_game_day. A Cashier with no game yet is
+    assigned to the first one they act on.
+    """
+    if operator is None or getattr(operator, 'role', None) != StaffUser.Role.CASHIER:
+        return
+    if game_day is None or game_day.status != GameDay.Status.OPEN:
+        return
+    mine = selectors.assigned_game_day(operator)
+    if mine is not None:
+        if mine.pk != game_day.pk:
+            raise AuthorizationError(
+                f'You are working {game_day_label(mine)} — switch game to record entries on {game_day_label(game_day)}.'
+            )
+        return
+    # No game picked yet: the first game they act on becomes theirs (the apps make them
+    # choose before any screen opens, so this only covers direct API use).
+    CashierAssignment.objects.update_or_create(user=operator, defaults={'game_day': game_day})
+
+
+def game_day_label(game_day):
+    parts = [f'Game-Day #{game_day.number}']
+    if game_day.table_id:
+        parts.append(game_day.table.name)
+    return ' · '.join(parts)
+
+
+def _require_no_other_poker_seat(game_day, player):
+    """A player may hold at most one live poker seat at a time (any number of other games)."""
+    if game_day is None or player is None or not game_day.is_poker:
+        return
+    # Lock the player row so two Cashiers seating the same player at once serialise here.
+    Player.objects.select_for_update().filter(pk=player.pk).first()
+    other = selectors.player_live_poker_seat_tonight(player, game_day)
+    if other is not None:
+        raise InvalidStateError(
+            f'{player.display_name} is already playing at {game_day_label(other.game_day)} — '
+            f'move them or have them leave first.'
+        )
 
 
 def _resolve_floor_manager(floor_manager_id, pin):
@@ -165,7 +219,13 @@ def open_game_day(
         owner, fm = None, None
     if buy_in_amount is None and table is not None:
         buy_in_amount = table.default_buy_in
+    open_now = GameDay.objects.filter(status=GameDay.Status.OPEN)
+    if table is not None and open_now.filter(table=table).exists():
+        raise InvalidStateError(f'{table.name} already has an open game-day.')
+    if open_now.exists() and not feature_enabled('multi_table'):
+        raise InvalidStateError('A game-day is already open — close it first (several games at once is not in your plan).')
     gd = GameDay.objects.create(
+        night=club_night(started_at),
         number=number, started_at=started_at, status=GameDay.Status.OPEN,
         opened_by=owner, opened_by_floor_manager=fm,
         game=game, table=table, buy_in_amount=buy_in_amount,
@@ -189,6 +249,11 @@ def close_blocked_reason(game_day):
     if active_count > 0:
         noun = 'player' if active_count == 1 else 'players'
         return f'{active_count} {noun} still at the table — everyone must leave before closing.'
+    waiting = Transaction.objects.filter(
+        game_day=game_day, type=Transaction.Type.TABLE_MOVE_IN, is_voided=False, arrival_confirmed_at__isnull=True,
+    ).count()
+    if waiting:
+        return f'{waiting} chip move(s) from another table still need accepting — accept or send them back first.'
     return None
 
 
@@ -281,6 +346,7 @@ def close_game_day(
     game_day.closed_by = operator
     game_day.closed_by_floor_manager = fm
     game_day.save(update_fields=['status', 'ended_at', 'closed_by', 'closed_by_floor_manager'])
+    CashierAssignment.objects.filter(game_day=game_day).delete()  # cashiers on this game pick another
     summary_data = selectors.game_day_summary_data(game_day)
     summary_data['chip_discrepancy_reason'] = discrepancy_reason.strip() if discrepancy is not None else ''
     GameDaySummary.objects.update_or_create(game_day=game_day, defaults=summary_data)
@@ -386,7 +452,9 @@ def _ensure_seated(game_day, player, operator=None, block_departed=False):
                 f"{player.display_name} wasn't seated. Try again once someone leaves the table.",
                 player=player,
             )
-        GameDayPlayer.objects.create(game_day=game_day, player=player, added_by=operator)
+        with db_transaction.atomic():
+            _require_no_other_poker_seat(game_day, player)
+            GameDayPlayer.objects.create(game_day=game_day, player=player, added_by=operator)
     elif block_departed and seat.left_at is not None:
         raise InvalidStateError(
             f'{player.display_name} left the table tonight — pick a seat to bring them back '
@@ -512,6 +580,7 @@ def seat_player(game_day, operator, player=None, player_fields=None, seat_number
     the real, authoritative gate.
     """
     _require_open_game_day(game_day)
+    _require_cashier_on_game_day(operator, game_day)
     if player is None:
         if not player_fields:
             raise ValueError('Either player or player_fields is required.')
@@ -625,6 +694,7 @@ def rejoin_at_seat(game_day, player, seat_number, operator=None):
         )
     _validate_seat_number(game_day, seat_number, exclude_player=player)
     with db_transaction.atomic():
+        _require_no_other_poker_seat(game_day, player)
         seat.left_at = None
         seat.seat_number = seat_number
         seat.save(update_fields=['left_at', 'seat_number'])
@@ -665,6 +735,137 @@ def leave_table(game_day, player, operator=None):
         player=player, game_day=game_day,
     )
     return seat
+
+
+def assign_cashier_to_game_day(user, game_day):
+    """A Cashier picks the game they are working (one at a time; picking again replaces the last)."""
+    if game_day.status != GameDay.Status.OPEN:
+        raise InvalidStateError(f'Game-Day #{game_day.number} is closed.')
+    CashierAssignment.objects.update_or_create(user=user, defaults={'game_day': game_day})
+    return game_day
+
+
+def _chip_set(game_day):
+    return game_day.game.chip_set if game_day.game_id else 'standard'
+
+
+def move_between_tables(source, destination, player, amount, operator, notes=''):
+    """
+    Moves a player's chips from one open game to another (2026-12-12) — one
+    action, written as a linked TABLE_MOVE_OUT (at `source`) / TABLE_MOVE_IN
+    (at `destination`) pair. Closes the player's seat at the source and seats
+    them at the destination; the destination's Cashier then accepts or sends
+    the arrival back. Allowed only between games that use the same chips.
+    """
+    if not feature_enabled('multi_table'):
+        raise AuthorizationError('Moving chips between games is not in your club\'s plan.')
+    _require_open_game_day(source)
+    _require_open_game_day(destination)
+    if source.pk == destination.pk:
+        raise InvalidStateError('Pick a different game to move to.')
+    if source.status != GameDay.Status.OPEN or destination.status != GameDay.Status.OPEN:
+        raise InvalidStateError('Both games must be open.')
+    _require_cashier_on_game_day(operator, source)
+    if _chip_set(source) != _chip_set(destination):
+        raise InvalidStateError(
+            "These two games don't use the same chips — cash out at one and buy in at the other instead."
+        )
+    if amount is None or amount <= 0:
+        raise InvalidStateError('The amount must be greater than zero.')
+    seat = GameDayPlayer.objects.filter(game_day=source, player=player, left_at__isnull=True).first()
+    if seat is None:
+        raise InvalidStateError(f"{player.display_name} isn't seated at {game_day_label(source)}.")
+    held = selectors.player_chips_held(player, source)
+    if amount > held:
+        raise InvalidStateError(
+            f"{player.display_name} only has ₦{held:,} in chips at {game_day_label(source)} — recount before moving."
+        )
+    with db_transaction.atomic():
+        seat.left_at = timezone.now()
+        seat.save(update_fields=['left_at'])
+        dest_seat = GameDayPlayer.objects.filter(game_day=destination, player=player).first()
+        if dest_seat is None:
+            _ensure_seated(destination, player, operator)
+        else:
+            if dest_seat.left_at is not None:
+                cap = selectors.max_active_players(destination)
+                if selectors.active_game_day_players_count(destination) >= cap:
+                    raise TableFullError(
+                        f'{game_day_label(destination)} is full ({cap} active players).', player=player,
+                    )
+                _require_no_other_poker_seat(destination, player)
+                dest_seat.left_at = None
+                dest_seat.seat_number = None
+                dest_seat.save(update_fields=['left_at', 'seat_number'])
+        out_txn = Transaction.objects.create(
+            game_day=source, player=player, type=Transaction.Type.TABLE_MOVE_OUT, amount=amount,
+            channel=Transaction.Channel.CHIPS, recorded_by=operator,
+            notes=notes or f'Moved to {game_day_label(destination)}',
+        )
+        in_txn = Transaction.objects.create(
+            game_day=destination, player=player, type=Transaction.Type.TABLE_MOVE_IN, amount=amount,
+            channel=Transaction.Channel.CHIPS, recorded_by=operator,
+            notes=notes or f'Moved from {game_day_label(source)}',
+        )
+        out_txn.linked_transaction = in_txn
+        out_txn.save(update_fields=['linked_transaction'])
+        in_txn.linked_transaction = out_txn
+        in_txn.save(update_fields=['linked_transaction'])
+    log_activity(
+        operator, ActivityLog.Action.SEAT_PLAYER,
+        f'Moved {player.display_name} (₦{amount:,}) from {game_day_label(source)} to {game_day_label(destination)}',
+        player=player, game_day=destination, details={'source_game_day': source.pk, 'amount': str(amount)},
+    )
+    return out_txn, in_txn
+
+
+def _arrival(transaction_obj):
+    if transaction_obj.type != Transaction.Type.TABLE_MOVE_IN or transaction_obj.is_voided:
+        raise InvalidStateError('This is not a pending chip move.')
+    if transaction_obj.arrival_confirmed_at is not None:
+        raise InvalidStateError('This arrival was already accepted.')
+    return transaction_obj
+
+
+def accept_arrival(transaction_obj, operator):
+    """The destination Cashier confirms the chips arrived."""
+    _arrival(transaction_obj)
+    _require_cashier_on_game_day(operator, transaction_obj.game_day)
+    transaction_obj.arrival_confirmed_at = timezone.now()
+    transaction_obj.save(update_fields=['arrival_confirmed_at'])
+    return transaction_obj
+
+
+def send_back_arrival(transaction_obj, operator, reason):
+    """
+    The destination Cashier refuses the arrival: both rows are voided and the
+    player is put back at the source game.
+    """
+    _arrival(transaction_obj)
+    if not (reason or '').strip():
+        raise InvalidStateError('A reason is required to send a move back.')
+    _require_cashier_on_game_day(operator, transaction_obj.game_day)
+    out_txn = transaction_obj.linked_transaction
+    player = transaction_obj.player
+    with db_transaction.atomic():
+        now = timezone.now()
+        for row in (transaction_obj, out_txn):
+            row.is_voided = True
+            row.voided_by = operator
+            row.voided_at = now
+            row.void_reason = f'Sent back: {reason.strip()}'
+            row.save(update_fields=['is_voided', 'voided_by', 'voided_at', 'void_reason'])
+        GameDayPlayer.objects.filter(game_day=transaction_obj.game_day, player=player).update(left_at=now)
+        back = GameDayPlayer.objects.filter(game_day=out_txn.game_day, player=player).first()
+        if back is not None:
+            back.left_at = None
+            back.save(update_fields=['left_at'])
+    log_activity(
+        operator, ActivityLog.Action.VOID,
+        f'Sent back {player.display_name}\'s move from {game_day_label(out_txn.game_day)}: {reason.strip()}',
+        player=player, game_day=transaction_obj.game_day,
+    )
+    return transaction_obj
 
 
 def confirm_transaction(transaction_obj, floor_manager_id, floor_manager_pin):
@@ -977,6 +1178,7 @@ def record_transaction(
     """
     _require_feature_for_type(type)
     _require_open_game_day(game_day, type)
+    _require_cashier_on_game_day(recorded_by, game_day)
     _validate_received_into(type, received_into)
     if type == Transaction.Type.WRITE_OFF:
         if player is None:
@@ -1020,7 +1222,8 @@ def record_transaction(
     # number this same math is mirrored into, so the Cashier's own screen
     # stays internally consistent without ever being told a deal exists.
     player_portion, house_portion, arrangement = amount, Decimal('0'), None
-    if type == Transaction.Type.CHIPS_OUT and player is not None:
+    on_poker = game_day is None or game_day.is_poker  # credit limits and Deals apply to live poker only
+    if type == Transaction.Type.CHIPS_OUT and player is not None and on_poker:
         player_portion, house_portion, arrangement = _apply_profit_split_stake(player, amount, game_day)
 
     # "Deals" Profit Split payout (added 2026-10-02): the house's cut of a
@@ -1030,10 +1233,19 @@ def record_transaction(
     # principle as the stake side's CHIPS_OUT) — the cut is posted as its
     # own linked debit below instead.
     return_portion, return_arrangement = Decimal('0'), None
-    if type == Transaction.Type.CHIPS_IN and player is not None:
+    if type == Transaction.Type.CHIPS_IN and player is not None and on_poker:
         return_portion, return_arrangement = _compute_profit_split_return(player, game_day, amount)
 
-    if type == Transaction.Type.CHIPS_OUT and player is not None and player.chips_limit is not None:
+    if type == Transaction.Type.CHIPS_OUT and player is not None and not on_poker:
+        # Outside live poker nothing can create debt: chips are bought only with
+        # money the player already has (2026-12-12). Chips still held at a
+        # poker table are not money, so a short balance means "pay first".
+        available = selectors.player_available_money(player)
+        if amount > available:
+            raise InvalidStateError(
+                f"Not enough balance for {player.display_name} (available ₦{available:,}) — record a payment first."
+            )
+    if type == Transaction.Type.CHIPS_OUT and player is not None and on_poker and player.chips_limit is not None:
         # cashier_visible_balance (not the raw game-day balance): a credit
         # carried over from a previous game-day (the house owes the
         # player) is drawn against before any of tonight's own chips count
@@ -1498,10 +1710,11 @@ def initiate_payout(player, amount, operator, game_day=None):
     if operator.role == StaffUser.Role.CASHIER and not ClubSettings.load().cashier_can_initiate_payout:
         raise AuthorizationError('A Cashier is not currently permitted to initiate a payout — ask the Owner.')
 
-    game_day = game_day or selectors.current_open_game_day()
+    game_day = game_day or selectors.active_game_day_for(operator)
     if game_day is None:
         raise InvalidStateError('A game-day must be open to initiate a payout.')
     _require_open_game_day(game_day)
+    _require_cashier_on_game_day(operator, game_day)
 
     seat = GameDayPlayer.objects.filter(game_day=game_day, player=player).first()
     if seat is None or seat.left_at is None:
@@ -1513,7 +1726,8 @@ def initiate_payout(player, amount, operator, game_day=None):
             f'{player.display_name} has no bank account on file — add one before requesting a payout.'
         )
 
-    available = max(selectors.player_game_day_balance(player, game_day), Decimal('0'))
+    # The cap looks at the whole club night: winnings at another table count.
+    available = max(selectors.player_night_balance(player, game_day), Decimal('0'))
     if amount > available:
         raise InvalidStateError(
             f"This exceeds what {player.display_name} has won this game-day "

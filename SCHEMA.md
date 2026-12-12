@@ -193,3 +193,14 @@ erDiagram
 - `tenants.ClubDailyStats` (public): one row per club per day, counts and totals only, written nightly (02:00) by `collect_daily_stats`.
 - `SuspendedClubMiddleware` blocks every request to a club with `is_active=False`.
 - The public schema serves only the Django admin (`PUBLIC_SCHEMA_URLCONF`): create club, suspend/reactivate, reset the Owner's password, re-run migrations, platform overview.
+
+## Several games at once on one night (2026-12-12)
+
+- `Game.kind` (POKER / TABLE_GAME / SLOTS / OTHER, default POKER) and `Game.chip_set` (default `standard`): credit limits and Deals apply to POKER only; chips move between two games only when `chip_set` matches. A game-day with no game counts as poker.
+- `GameDay.night` (date): the club night — a game-day opened before 12:00 local counts as the previous night. Backfilled by `gaming/0040`. Partial unique `one_open_game_day_per_table` (one OPEN game-day per table); several tables can be open at once.
+- `CashierAssignment` (user → game_day, one row per Cashier): the game a Cashier is working. Deleted when that game-day closes. A Cashier with none is assigned the first game they act on.
+- `Transaction.Type.TABLE_MOVE_OUT` (credit — chips returned at the source) / `TABLE_MOVE_IN` (debit — chips issued at the destination), a linked pair; they net to zero for the player. `arrival_confirmed_at` on the IN row. Both count in chips issued/returned for each game-day's totals and variance.
+- `Player.card_number` (unique, nullable): card-ready ID that opens the player's account; no card hardware yet.
+- **Balances:** `player_night_balance` sums every game-day on the same night; `cashier_visible_balance`, `player_prior_balance`, the poker credit limit and the payout cap all use it. Non-poker buy-ins draw only on `player_available_money` (lifetime balance, never negative) and can never create debt.
+- **Seats:** at most one live poker seat per player per night (`player_live_poker_seat_tonight`); any number of non-poker seats.
+- **Plan feature** `multi_table` (Full only). Off: a second game-day can't be opened and chips can't be moved.

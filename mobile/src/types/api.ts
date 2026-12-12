@@ -31,6 +31,12 @@ export type GameDay = {
   ended_at: string | null;
   table: number | null;
   summary?: GameDaySummary | null;
+  /** Several games can be open at once (2026-12-12). */
+  night?: string | null;
+  game_name?: string | null;
+  game_kind?: 'POKER' | 'TABLE_GAME' | 'SLOTS' | 'OTHER';
+  table_name?: string | null;
+  is_poker?: boolean;
 };
 
 /** A player seated at a game-day (GET /game-days/{id}/players/). */
@@ -137,6 +143,7 @@ export type Player = {
   display_name: string;
   account_code: string;
   account_codes?: string[];
+  card_number?: string | null;
   balance: string;
   chips_limit: string | null;
   is_active: boolean;

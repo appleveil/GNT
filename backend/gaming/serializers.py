@@ -9,11 +9,17 @@ from . import selectors
 from .models import ClubBankAccount, ClubSettings, ConversionRate, Game, GameDay, GameDaySummary, ProfitSplitArrangement, Table, Transaction
 
 
+def services_label(game_day):
+    from .services import game_day_label
+    return game_day_label(game_day)
+
+
 class GameSerializer(serializers.ModelSerializer):
     class Meta:
         model = Game
-        fields = ['id', 'name', 'is_active', 'max_players']
-        read_only_fields = fields
+        fields = ['id', 'name', 'is_active', 'max_players', 'kind', 'chip_set']
+        # kind/chip_set are the Owner-editable bits (PATCH, see GameViewSet); the rest stays seeded.
+        read_only_fields = ['id', 'name', 'is_active', 'max_players']
 
 
 class TableSerializer(serializers.ModelSerializer):
@@ -104,6 +110,14 @@ class GameDaySerializer(serializers.ModelSerializer):
     # size its seat grid without a second round-trip to /games/. Added
     # 2026-09-21 alongside Game.max_players.
     max_players = serializers.SerializerMethodField()
+    # Added 2026-12-12 (several games at once): what the Cashier's "Choose your
+    # game" screen and the chip-move picker need without extra round-trips.
+    game_name = serializers.CharField(source='game.name', read_only=True, default=None)
+    game_kind = serializers.SerializerMethodField()
+    chip_set = serializers.SerializerMethodField()
+    table_name = serializers.CharField(source='table.name', read_only=True, default=None)
+    is_poker = serializers.BooleanField(read_only=True)
+    pending_arrivals = serializers.SerializerMethodField()
 
     class Meta:
         model = GameDay
@@ -112,8 +126,30 @@ class GameDaySerializer(serializers.ModelSerializer):
             'opened_by', 'opened_by_floor_manager', 'closed_by', 'closed_by_floor_manager', 'summary',
             # Added 2026-09-21 — see Game/Table/GameDay.buy_in_amount.
             'game', 'table', 'buy_in_amount', 'max_players',
+            'night', 'game_name', 'game_kind', 'chip_set', 'table_name', 'is_poker', 'pending_arrivals',
         ]
         read_only_fields = fields
+
+    def get_game_kind(self, obj):
+        return obj.game.kind if obj.game_id else 'POKER'
+
+    def get_chip_set(self, obj):
+        return obj.game.chip_set if obj.game_id else 'standard'
+
+    def get_pending_arrivals(self, obj):
+        # Chip moves waiting for this game's Cashier to accept (open game-days only).
+        if obj.status != GameDay.Status.OPEN:
+            return []
+        rows = Transaction.objects.filter(
+            game_day=obj, type=Transaction.Type.TABLE_MOVE_IN, is_voided=False, arrival_confirmed_at__isnull=True,
+        ).select_related('player', 'linked_transaction__game_day__table')
+        return [
+            {
+                'id': t.id, 'player': t.player_id, 'player_name': t.player.display_name, 'amount': t.amount,
+                'from_label': services_label(t.linked_transaction.game_day) if t.linked_transaction_id else '',
+            }
+            for t in rows
+        ]
 
     def get_summary(self, obj):
         try:
@@ -456,13 +492,16 @@ class GameDaySeatedPlayerSerializer(serializers.Serializer):
         return selectors.cashier_visible_balance(obj.player, obj.game_day)
 
     def get_chips_used_today(self, obj):
-        if obj.player.chips_limit is None:
+        # Credit limits apply to live poker only (2026-12-12).
+        if obj.player.chips_limit is None or not obj.game_day.is_poker:
             return None
         balance = self.get_balance(obj)
         return -balance if balance < 0 else Decimal('0')
 
     def get_chips_room_remaining(self, obj):
         from . import selectors
+        if not obj.game_day.is_poker:
+            return None
         return selectors.chips_room_remaining(obj.player, obj.game_day)
 
     def get_gaming_account(self, obj):

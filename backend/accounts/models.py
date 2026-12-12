@@ -141,6 +141,8 @@ class Player(models.Model):
     # carries the same key and gets the SAME player back instead of creating
     # another one and consuming another AccountCode. Null for every older row.
     creation_key = models.CharField(max_length=64, null=True, blank=True, unique=True, editable=False)
+    # Added 2026-12-12 — card-ready: an ID that opens the player's account (no card hardware yet).
+    card_number = models.CharField(max_length=32, null=True, blank=True, unique=True)
 
     class Meta:
         constraints = [

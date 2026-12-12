@@ -22,12 +22,14 @@ import api from '@/api/axios'
 import { useAuthorizerConfirm } from '@/composables/useAuthorizerConfirm'
 import { usePlainConfirm } from '@/composables/usePlainConfirm'
 import { useClubSettingsStore } from '@/stores/clubSettings'
+import { useGameDayStore } from '@/stores/gameDay'
 
 const props = defineProps({ number: { type: Number, required: true } })
 const emit = defineEmits(['close', 'started'])
 const { confirm } = useAuthorizerConfirm()
 const { plainConfirm } = usePlainConfirm()
 const clubSettings = useClubSettingsStore()
+const gameDayStore = useGameDayStore()
 
 const step = ref('game') // 'game' | 'table' | 'buyin'
 
@@ -64,7 +66,8 @@ async function pickGame(game) {
   error.value = ''
   try {
     const { data } = await api.get('/tables/', { params: { game: game.id } })
-    tables.value = data
+    // A table that already has an open game-day can't be opened again (2026-12-12).
+    tables.value = data.filter(t => !gameDayStore.openGames.some(g => g.table === t.id))
   } catch {
     error.value = 'Could not load tables.'
   } finally {

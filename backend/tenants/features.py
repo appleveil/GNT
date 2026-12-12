@@ -17,6 +17,7 @@ FEATURES = {
     'tips': 'Tips (service staff, masseuse, others)',
     'club_banks': 'Club receiving banks (Transfer/POS bank picker)',
     'activity_log': 'Activity log',
+    'multi_table': 'Several games open at once (tables, slots, chip moves)',
 }
 
 # plan -> features it includes. 'full' is the default for every club.

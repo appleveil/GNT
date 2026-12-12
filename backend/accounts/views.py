@@ -355,11 +355,11 @@ class PlayerViewSet(viewsets.ModelViewSet):
         round-trips). See gaming.selectors.bulk_player_balances/
         bulk_player_game_day_balances.
         """
-        from gaming.selectors import bulk_player_balances, bulk_player_game_day_balances, current_open_game_day
+        from gaming.selectors import active_game_day_for, bulk_player_balances, bulk_player_game_day_balances
 
         players = list(self.filter_queryset(self.get_queryset()))
         player_ids = [p.id for p in players]
-        game_day = current_open_game_day()
+        game_day = active_game_day_for(request.user)
         context = self.get_serializer_context()
         context['lifetime_balances'] = bulk_player_balances(player_ids)
         context['game_day'] = game_day

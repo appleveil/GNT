@@ -31,6 +31,8 @@ DEBIT_TYPES = {
     # Transaction.Type.PROFIT_SPLIT_RETURN's own comment and
     # services._compute_profit_split_return.
     Transaction.Type.PROFIT_SPLIT_RETURN,
+    # Added 2026-12-12 — chips arriving at this game-day from another table.
+    Transaction.Type.TABLE_MOVE_IN,
 }
 # Credits increase a player's balance (chips returned, any form of payment, write-offs).
 CREDIT_TYPES = {
@@ -54,7 +56,13 @@ CREDIT_TYPES = {
     # drawing down a player's carried-forward credit against a buy-in; see
     # services.record_transaction and Transaction.Type's own comment.
     Transaction.Type.PLAYER_BALANCE_IN,
+    # Added 2026-12-12 — chips leaving this game-day for another table (pairs
+    # with TABLE_MOVE_IN, so the player's overall balance is unchanged).
+    Transaction.Type.TABLE_MOVE_OUT,
 }
+# A table move counts as chips issued at the destination / returned at the source.
+CHIPS_ISSUED_TYPES = {Transaction.Type.CHIPS_OUT, Transaction.Type.TABLE_MOVE_IN}
+CHIPS_RETURNED_TYPES = {Transaction.Type.CHIPS_IN, Transaction.Type.TABLE_MOVE_OUT}
 # Rake/tips have no player and never touch a player or game-day balance.
 EXCLUDED_FROM_GAME_DAY_LEDGER = {Transaction.Type.RAKE, Transaction.Type.TIP}
 
@@ -241,9 +249,10 @@ def bulk_player_balances(player_ids):
 
 
 def bulk_player_game_day_balances(player_ids, game_day):
-    """Same as bulk_player_balances, scoped to one game-day — see player_game_day_balance."""
+    """Same as bulk_player_balances, scoped to one club night (every game-day on it) — see player_night_balance."""
+    scope = {'game_day__night': game_day.night} if game_day.night is not None else {'game_day': game_day}
     qs = _with_signed_amount(
-        Transaction.objects.filter(player_id__in=player_ids, game_day=game_day, is_voided=False)
+        Transaction.objects.filter(player_id__in=player_ids, is_voided=False, **scope)
     )
     rows = qs.values('player').annotate(total=Sum('signed_amount'))
     return {row['player']: row['total'] for row in rows}
@@ -259,7 +268,36 @@ def player_prior_balance(player, game_day):
     lifetime = player_balance(player)
     if game_day is None:
         return lifetime
-    return lifetime - player_game_day_balance(player, game_day)
+    return lifetime - player_night_balance(player, game_day)
+
+
+def player_night_balance(player, game_day):
+    """
+    A player's signed balance over every game-day on the same club night as
+    `game_day` (added 2026-12-12). With several tables open at once, debt at
+    table A must count when chips are issued at table B — and a table move
+    (MOVE_OUT credit at A, MOVE_IN debit at B) nets to zero here. Falls back
+    to the single game-day when it has no `night` (older rows).
+    """
+    if game_day is None:
+        return Decimal('0')
+    if game_day.night is None:
+        return player_game_day_balance(player, game_day)
+    qs = _with_signed_amount(Transaction.objects.filter(
+        game_day__night=game_day.night, player=player, is_voided=False,
+    ))
+    return qs.aggregate(total=Coalesce(Sum('signed_amount'), ZERO))['total']
+
+
+def player_chips_held(player, game_day):
+    """Chips a player currently holds at one game-day: issued (incl. moved in) minus returned (incl. moved out)."""
+    txns = Transaction.objects.filter(game_day=game_day, player=player, is_voided=False)
+    return _sum_amount(txns.filter(type__in=CHIPS_ISSUED_TYPES)) - _sum_amount(txns.filter(type__in=CHIPS_RETURNED_TYPES))
+
+
+def player_available_money(player):
+    """Money a player actually has (lifetime balance, never negative) — non-poker buy-ins draw on this only."""
+    return max(player_balance(player), Decimal('0'))
 
 
 def cashier_visible_balance(player, game_day):
@@ -282,7 +320,7 @@ def cashier_visible_balance(player, game_day):
     them), not old debt resurfacing, so showing it doesn't violate the
     visibility rule above.
     """
-    today = player_game_day_balance(player, game_day) if game_day else Decimal('0')
+    today = player_night_balance(player, game_day) if game_day else Decimal('0')
     prior = player_prior_balance(player, game_day)
     return today + prior if prior >= Decimal('0') else today
 
@@ -314,6 +352,71 @@ def main_account_balance():
 def current_open_game_day():
     """The most recently opened game-day still in progress, or None if none is open."""
     return GameDay.objects.filter(status=GameDay.Status.OPEN).order_by('-started_at').first()
+
+
+def open_game_days():
+    """Every OPEN game-day, oldest first (several can be open at once — one per table)."""
+    return GameDay.objects.filter(status=GameDay.Status.OPEN).select_related('game', 'table').order_by('started_at', 'id')
+
+
+def assigned_game_day(user):
+    """The open game-day a Cashier is working, or None."""
+    from .models import CashierAssignment
+    row = CashierAssignment.objects.filter(user=user, game_day__status=GameDay.Status.OPEN).select_related(
+        'game_day__game', 'game_day__table').first()
+    return row.game_day if row else None
+
+
+def active_game_day_for(user):
+    """
+    The game-day this user's calls act on by default. A Cashier: the game they
+    picked, or the only open game when exactly one is open. Anyone else: the
+    most recently opened one (what single-table clubs always had).
+    """
+    if getattr(user, 'role', None) == 'CASHIER':
+        picked = assigned_game_day(user)
+        if picked:
+            return picked
+        days = list(open_game_days()[:2])
+        return days[0] if len(days) == 1 else None
+    return current_open_game_day()
+
+
+def player_live_poker_seat(player, exclude_game_day=None):
+    """The player's active seat at an OPEN poker game-day, if any."""
+    qs = GameDayPlayer.objects.filter(
+        player=player, left_at__isnull=True, game_day__status=GameDay.Status.OPEN,
+    ).select_related('game_day__game', 'game_day__table')
+    if exclude_game_day is not None:
+        qs = qs.exclude(game_day=exclude_game_day)
+    for seat in qs:
+        if seat.game_day.is_poker:
+            return seat
+    return None
+
+
+def player_live_poker_seat_tonight(player, game_day):
+    """Like player_live_poker_seat, but only on the same club night as `game_day` (a stale open game-day from an earlier night never blocks a seat)."""
+    qs = GameDayPlayer.objects.filter(
+        player=player, left_at__isnull=True, game_day__status=GameDay.Status.OPEN,
+    ).exclude(game_day=game_day).select_related('game_day__game', 'game_day__table')
+    if game_day.night is not None:
+        qs = qs.filter(game_day__night=game_day.night)
+    for seat in qs:
+        if seat.game_day.is_poker:
+            return seat
+    return None
+
+
+def player_current_game_day(player):
+    """Where a player's incoming money should land: live poker seat, else latest active seat, else None."""
+    seat = player_live_poker_seat(player)
+    if seat:
+        return seat.game_day
+    other = GameDayPlayer.objects.filter(
+        player=player, left_at__isnull=True, game_day__status=GameDay.Status.OPEN,
+    ).select_related('game_day').order_by('-added_at').first()
+    return other.game_day if other else None
 
 
 def game_day_players(game_day):
@@ -446,8 +549,8 @@ def game_day_chips_totals(game_day):
     """
     txns = Transaction.objects.filter(game_day=game_day, is_voided=False)
     return {
-        'chips_out_total': _sum_amount(txns.filter(type=Transaction.Type.CHIPS_OUT)),
-        'chips_in_total': _sum_amount(txns.filter(type=Transaction.Type.CHIPS_IN)),
+        'chips_out_total': _sum_amount(txns.filter(type__in=CHIPS_ISSUED_TYPES)),
+        'chips_in_total': _sum_amount(txns.filter(type__in=CHIPS_RETURNED_TYPES)),
         'rake_total': _sum_amount(txns.filter(type=Transaction.Type.RAKE)),
         'tips_total': _sum_amount(txns.filter(type=Transaction.Type.TIP)),
     }
@@ -460,8 +563,8 @@ def game_day_summary_data(game_day):
     closed game-day's summary is a frozen snapshot, not recomputed on each read.
     """
     txns = Transaction.objects.filter(game_day=game_day, is_voided=False)
-    chips_out_total = _sum_amount(txns.filter(type=Transaction.Type.CHIPS_OUT))
-    chips_in_total = _sum_amount(txns.filter(type=Transaction.Type.CHIPS_IN))
+    chips_out_total = _sum_amount(txns.filter(type__in=CHIPS_ISSUED_TYPES))
+    chips_in_total = _sum_amount(txns.filter(type__in=CHIPS_RETURNED_TYPES))
     rake_total = _sum_amount(txns.filter(type=Transaction.Type.RAKE))
     tips_total = _sum_amount(txns.filter(type=Transaction.Type.TIP))
     total_payments = _sum_amount(txns.filter(type__in=PAYMENT_TYPES))
@@ -611,7 +714,8 @@ def profit_split_status(arrangement, game_day=None, now=None):
     """
     now = now or timezone.now()
     if game_day is None:
-        game_day = current_open_game_day()
+        seat = player_live_poker_seat(arrangement.player) if getattr(arrangement, 'player_id', None) else None
+        game_day = seat.game_day if seat else current_open_game_day()
     periods_elapsed, period_start = _profit_split_periods_elapsed(arrangement, game_day)
 
     stake_qs = Transaction.objects.filter(

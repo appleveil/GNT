@@ -1,0 +1,67 @@
+<script setup>
+/**
+ * src/components/shared/ChooseGame.vue
+ *
+ * "Choose your game" (2026-12-12): several games can be open on one night, but a
+ * Cashier works exactly one at a time. Lists every open game-day; picking one
+ * tells the server (POST /game-days/<id>/work-here/) and loads that game. Also
+ * used as the "Switch game" picker for everyone else, where it only changes
+ * which game they're looking at.
+ */
+import { ref } from 'vue'
+import { useGameDayStore } from '@/stores/gameDay'
+import { useToast } from '@/composables/useToast'
+import { readApiError } from '@/utils/apiError'
+
+defineProps({ title: { type: String, default: 'Choose your game' } })
+const emit = defineEmits(['picked'])
+const gameDay = useGameDayStore()
+const toast = useToast()
+const busyId = ref(null)
+
+const KIND_LABEL = { POKER: 'Live poker', TABLE_GAME: 'Table game', SLOTS: 'Slots', OTHER: 'Game' }
+
+async function pick(g) {
+  busyId.value = g.id
+  try {
+    await gameDay.chooseGame(g.id)
+    emit('picked', g)
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not switch to that game.').message)
+  } finally {
+    busyId.value = null
+  }
+}
+</script>
+
+<template>
+  <div class="card choose-game">
+    <div class="eyebrow">{{ title }}</div>
+    <p class="muted">Several games are open. Pick the one you are working{{ gameDay.isCashier ? ' — you can only work one at a time.' : '.' }}</p>
+    <div class="game-list">
+      <button
+        v-for="g in gameDay.openGames" :key="g.id" type="button" class="game-row"
+        :class="{ 'game-row--current': g.id === gameDay.current?.id }" :disabled="busyId !== null" @click="pick(g)"
+      >
+        <span class="game-name">{{ g.table_name || g.game_name || 'Game' }}</span>
+        <span class="game-meta">{{ KIND_LABEL[g.game_kind] || 'Game' }} &middot; Game-Day #{{ g.number }}</span>
+        <span v-if="g.id === gameDay.current?.id" class="game-tag">current</span>
+        <span v-else-if="busyId === g.id" class="game-tag">…</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.choose-game { display: flex; flex-direction: column; gap: 12px; }
+.game-list { display: flex; flex-direction: column; gap: 8px; }
+.game-row {
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; text-align: left; padding: 12px 14px;
+  border: 1px solid var(--border, #d8d8d8); border-radius: 10px; background: var(--surface, #fff); cursor: pointer;
+}
+.game-row:disabled { opacity: 0.6; cursor: default; }
+.game-row--current { border-color: var(--accent, #2f6f4e); }
+.game-name { font-weight: 600; }
+.game-meta { grid-column: 1; color: var(--muted, #6b6b6b); font-size: 13px; }
+.game-tag { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 12px; color: var(--muted, #6b6b6b); }
+</style>
