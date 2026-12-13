@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from accounts.models import FloorManager, Player, StaffMember, StaffUser
 
@@ -187,6 +188,10 @@ class ClubSettings(models.Model):
 
     cashier_can_initiate_payout = models.BooleanField(default=True)
 
+    # 2026-12-13: a Cashier's screen locks after this many idle minutes; their PIN
+    # unlocks it with the game kept. 0 turns the lock off.
+    idle_lock_minutes = models.PositiveSmallIntegerField(default=5)
+
     observe_min_player_time = models.BooleanField(default=False)
     min_player_time_minutes = models.PositiveIntegerField(default=240)  # 4 hours; 30-min increments, 30-min floor
 
@@ -297,6 +302,9 @@ class CashierAssignment(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='game_assignment')
     game_day = models.ForeignKey(GameDay, on_delete=models.CASCADE, related_name='assigned_cashiers')
     assigned_at = models.DateTimeField(auto_now=True)
+    # Last request from the Cashier's session (touched at most once a minute) — tells a
+    # live session on another device from one that was simply closed.
+    last_seen_at = models.DateTimeField(default=timezone.now)
 
 
 class GameDayPlayer(models.Model):

@@ -201,6 +201,27 @@ async function onSaveAwayMax() {
   }
 }
 
+// ── Idle screen lock (Owner-only) ───────────────────────────────────────
+const idleLockInput = ref('')
+const idleLockSaving = ref(false)
+async function onSaveIdleLock() {
+  const minutes = Number(idleLockInput.value)
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > 120) {
+    toast.error('Enter whole minutes between 0 and 120 (0 turns the lock off).')
+    return
+  }
+  idleLockSaving.value = true
+  try {
+    const { data } = await api.patch('/club-settings/', { idle_lock_minutes: minutes })
+    clubSettings.current = data
+    toast.success('Screen lock updated.')
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not update that setting.').message)
+  } finally {
+    idleLockSaving.value = false
+  }
+}
+
 // ── Cashier permissions (Owner-only) ────────────────────────────────────
 const cashierPayoutToggling = ref(false)
 async function onToggleCashierCanInitiatePayout() {
@@ -401,6 +422,7 @@ onMounted(async () => {
     thresholdInput.value = clubSettings.current.payout_auto_approve_threshold
     minPlayerTimeInput.value = clubSettings.current.min_player_time_minutes
     awayMaxInput.value = clubSettings.current.away_max_minutes
+    idleLockInput.value = clubSettings.current.idle_lock_minutes
   }
   if (auth.user?.role === 'OWNER') loadRates()
 })
@@ -769,6 +791,16 @@ async function removeClubBank(b) {
               <span class="switch-knob" />
             </button>
           </div>
+          <div class="toggle-row">
+            <div class="row-info">
+              <div class="row-name">Lock the Cashier's screen after (minutes)</div>
+              <div class="row-sub">The Cashier's PIN unlocks it and the game is kept. 0 turns the lock off.</div>
+            </div>
+            <form class="inline-save" @submit.prevent="onSaveIdleLock">
+              <input v-model="idleLockInput" type="number" min="0" max="120" step="1" class="ff idle-lock-input">
+              <button class="btn btn--secondary" type="submit" :disabled="idleLockSaving">{{ idleLockSaving ? 'Saving…' : 'Save' }}</button>
+            </form>
+          </div>
         </div>
 
 
@@ -857,6 +889,8 @@ async function removeClubBank(b) {
 .muted { color: var(--text-secondary); font-size: 13px; }
 
 .section-card { padding: 18px 20px; margin-bottom: 16px; }
+.inline-save { display: flex; gap: 8px; align-items: center; }
+.idle-lock-input { width: 80px; }
 .section-title { font-size: 13px; font-weight: 700; color: var(--text-primary); margin-bottom: 4px; }
 .section-note { font-size: 12px; color: var(--text-tertiary); margin: 0 0 12px; line-height: 1.5; }
 

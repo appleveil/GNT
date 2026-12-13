@@ -45,7 +45,7 @@ class ClubSettingsSerializer(serializers.ModelSerializer):
             'require_approval_open_game_day', 'require_approval_close_game_day', 'require_approval_issue_chips',
             'require_approval_return_chips', 'require_approval_add_tip', 'require_approval_add_rake',
             'payout_auto_approve_threshold', 'owner_dashboard_game_day_enabled',
-            'cashier_can_initiate_payout',
+            'cashier_can_initiate_payout', 'idle_lock_minutes',
             'observe_min_player_time', 'min_player_time_minutes',
             'track_away_from_table', 'away_max_minutes',
             'auto_issue_buy_in_on_seating', 'deals_list_scope',

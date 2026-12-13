@@ -40,6 +40,9 @@ class StaffUser(AbstractUser):
     # Short PINs are guessable, so login locks after repeated failures.
     failed_logins = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
+    # A Cashier has one live session at a time (2026-12-13): the `sid` claim of the
+    # token pair issued at their latest login. Tokens carrying another sid are refused.
+    session_id = models.CharField(max_length=32, blank=True, default='')
 
     def set_pin(self, raw_pin: str) -> None:
         self.pin_hash = make_password(raw_pin)

@@ -9,6 +9,8 @@ import { useCloseGameDay } from '@/composables/useCloseGameDay'
 import RowActionsMenu from '@/components/shared/RowActionsMenu.vue'
 import { useNetworkActivity } from '@/composables/useNetworkActivity'
 import ChangePasswordModal from '@/components/shared/ChangePasswordModal.vue'
+import LockScreen from '@/components/shared/LockScreen.vue'
+import { useIdleLock } from '@/composables/useIdleLock'
 
 const route = useRoute()
 const router = useRouter()
@@ -48,6 +50,12 @@ function prefetchRoutes() {
     }
   })
 }
+
+// Idle screen lock — Cashier only; the Owner sets the minutes in Settings (0 = off).
+const { locked: screenLocked, unlock: unlockScreen } = useIdleLock(
+  computed(() => clubSettings.current?.idle_lock_minutes),
+  computed(() => auth.isCashier),
+)
 
 onMounted(() => {
   prefetchRoutes()
@@ -296,6 +304,8 @@ function onCashierMenuSelect(key) {
         </div>
       </div>
     </div>
+
+    <LockScreen v-if="screenLocked && auth.isCashier" @unlocked="unlockScreen" @sign-out="unlockScreen(); doLogout()" />
 
     <!-- Logout while a game-day is open — see onLogoutClick's own comment. -->
     <ChangePasswordModal

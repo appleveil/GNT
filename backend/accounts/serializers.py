@@ -1,10 +1,11 @@
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.password_validation import validate_password
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import APIException, AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from gaming.models import ActivityLog
@@ -57,15 +58,48 @@ def validate_login_secret(role, value, user=None):
     return value
 
 
+class GameInUse(APIException):
+    """A Cashier signing in while their game is live on another device — the client asks, then retries with takeover."""
+
+    status_code = 409
+    default_code = 'game_in_use'
+    default_detail = 'This account is working a game on another device.'
+
+
 class StaffLoginSerializer(TokenObtainPairSerializer):
     """Adds role/name to the token claims so a frontend doesn't need a second call."""
 
-    @classmethod
-    def get_token(cls, user):
+    # An instance method (not the parent's classmethod) so it can see the request's `takeover` flag.
+    def get_token(self, user):
         token = super().get_token(user)
         token['role'] = user.role
         token['full_name'] = user.get_full_name() or user.username
+        if user.role == StaffUser.Role.CASHIER:
+            self._start_cashier_session(user, token)
         return token
+
+    def _start_cashier_session(self, user, token):
+        from gaming.models import CashierAssignment
+        from gaming.services import game_day_label, release_cashier_game
+
+        from .authentication import cashier_session_is_live
+
+        takeover = str(self.context['request'].data.get('takeover', '')).lower() in ('1', 'true', 'yes')
+        held = CashierAssignment.objects.filter(user=user).select_related('game_day__table').first()
+        keep_game = False
+        if held is not None and cashier_session_is_live(held):
+            if not takeover:
+                raise GameInUse({
+                    'code': 'game_in_use', 'game': game_day_label(held.game_day),
+                    'detail': f'You are working {game_day_label(held.game_day)} on another device.',
+                })
+            keep_game = True  # taking over means carrying on with the same game
+        if not keep_game:
+            release_cashier_game(user)  # a fresh login chooses its game again
+        sid = uuid.uuid4().hex
+        user.session_id = sid
+        user.save(update_fields=['session_id'])
+        token['sid'] = sid
 
     def validate(self, attrs):
         # Login is case-insensitive (accounts/backends.py), so look up the same way.

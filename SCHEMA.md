@@ -204,3 +204,12 @@ erDiagram
 - **Balances:** `player_night_balance` sums every game-day on the same night; `cashier_visible_balance`, `player_prior_balance`, the poker credit limit and the payout cap all use it. Non-poker buy-ins draw only on `player_available_money` (lifetime balance, never negative) and can never create debt.
 - **Seats:** at most one live poker seat per player per night (`player_live_poker_seat_tonight`); any number of non-poker seats.
 - **Plan feature** `multi_table` (Full only). Off: a second game-day can't be opened and chips can't be moved.
+
+## Cashier sessions and the idle lock (2026-12-13)
+
+- `accounts.StaffUser.session_id`: the `sid` claim of a Cashier's latest login. Only that token pair works (`accounts.authentication.SessionJWTAuthentication`); a pair from an older login is refused at once. Other roles are unaffected.
+- `gaming.CashierAssignment.last_seen_at`: touched at most once a minute by the Cashier's own requests. A Cashier whose game was seen in the last 10 minutes is "live" on another device.
+- Login: a Cashier whose game is live elsewhere gets `409 {code: game_in_use, game, detail}`; the client asks, then repeats the login with `takeover: true`, which keeps the game and ends the other session. Otherwise a fresh login drops the old pick and the Cashier chooses again. Logout ends the session and the pick.
+- `gaming.ClubSettings.idle_lock_minutes` (default 5, 0 = off): a Cashier's web screen locks after that long idle. `POST /api/auth/unlock/ {secret}` checks the PIN (wrong tries share the login lockout) and the game is kept. The locked flag is in sessionStorage so a reload doesn't skip it.
+- Activity log: `GAME_STARTED` and `GAME_LEFT` record who worked which game, and when.
+- Migrations: accounts 0015, gaming 0041–0042.

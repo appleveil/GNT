@@ -2849,3 +2849,9 @@ Built: platform portal (Django admin on the public schema), club provisioning vi
 Built: one game-day per table (several open at once), a Cashier works one game (picks it after login: `GET /game-days/open-games/`, `POST /game-days/{id}/work-here/`), one live poker seat per player per night, nightly credit limit for poker only, non-poker buy-ins from the player's own money, `move_between_tables` (source Cashier records, destination Cashier accepts or sends back; destination can't close with an unconfirmed arrival), `card_number` on players, Owner-editable game kind / chip set in Settings, `multi_table` plan feature. Web: "Choose your game", game bar + switcher, "Move to Table", arrivals banner. Mobile: types only (it lists every open game-day already).
 
 Not done: no UI to edit a player's card number (the field is in the API and matched by search); no "Record payment" shortcut on the short-balance error; item 16 (encryption) is still to build.
+
+## Cashier sessions, takeover and the idle lock (2026-12-13)
+
+Built: a Cashier has one live session (a `sid` in the token; a login on another device asks "continue here?" when the first holds a game, and taking over keeps the game); an idle screen lock on the Cashier's web screen (PIN unlocks, game kept; Owner sets the minutes in Settings, 0 = off); game picks, switches and leaving recorded in the Activity log.
+
+Not done: shift handover counts between cashiers on one table; the lock on mobile (mobile is Owner-only); a "locked" entry in the Activity log.

@@ -83,16 +83,20 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   // ── Login ──────────────────────────────────────────────────────────────
-  async function login(username, password) {
+  async function login(username, password, { takeover = false } = {}) {
     loading.value = true
     try {
-      const { data } = await api.post('/auth/login/', { username, password })
+      const { data } = await api.post('/auth/login/', { username, password, ...(takeover ? { takeover: true } : {}) })
       localStorage.setItem('access_token', data.access)
       localStorage.setItem('refresh_token', data.refresh)
       user.value = decodeUser(data.access)
       setMustSetPin(!!data.must_set_pin)
       return { ok: true }
     } catch (err) {
+      // A Cashier whose game is live on another device is asked before it's taken over.
+      if (err.response?.status === 409 && err.response.data?.code === 'game_in_use') {
+        return { ok: false, conflict: { game: err.response.data.game, detail: err.response.data.detail } }
+      }
       return { ok: false, error: readApiError(err, 'Login failed. Check your username and password.').message }
     } finally {
       loading.value = false

@@ -40,11 +40,12 @@ from .serializers import (
 )
 
 
-def _release_cashier_game(user):
-    """A Cashier picks their game at every login (2026-12-13): logging in or out drops the last pick."""
+def _end_cashier_session(user):
+    """Logging out drops a Cashier's game pick and their session (2026-12-13); a fresh login picks again."""
     if user.role == StaffUser.Role.CASHIER:
         from gaming.services import release_cashier_game
         release_cashier_game(user)
+        StaffUser.objects.filter(pk=user.pk).update(session_id='')
 
 
 class StaffLoginView(TokenObtainPairView):
@@ -61,7 +62,6 @@ class StaffLoginView(TokenObtainPairView):
             # so this mirrors that lookup exactly.
             user = StaffUser.objects.filter(username__iexact=request.data.get('username', '')).first()
             if user is not None:
-                _release_cashier_game(user)
                 log_activity(user, ActivityLog.Action.LOGIN, f'{user.get_full_name() or user.username} logged in')
         return response
 
@@ -76,7 +76,7 @@ class LogoutView(APIView):
             RefreshToken(request.data['refresh']).blacklist()
         except (KeyError, TokenError):
             pass
-        _release_cashier_game(request.user)
+        _end_cashier_session(request.user)
         return Response(status=204)
 
 
@@ -102,6 +102,44 @@ class ChangePasswordView(APIView):
                 continue
             BlacklistedToken.objects.get_or_create(token=token)
         log_activity(request.user, ActivityLog.Action.PASSWORD_RESET, 'Changed their own password')
+        return Response(status=204)
+
+
+class UnlockView(APIView):
+    """
+    The idle screen lock (2026-12-13): the signed-in person re-enters their PIN (a
+    password, for anyone not on a PIN) and the session carries on with its game kept.
+    Wrong tries count toward the same lockout as a login.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
+
+    def post(self, request):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from .serializers import LOCKOUT_MINUTES, MAX_FAILED_LOGINS
+
+        user = request.user
+        now = timezone.now()
+        if user.locked_until and user.locked_until > now:
+            return Response({'detail': 'Too many wrong tries. Ask the owner to unlock you, or try again later.',
+                             'locked': True}, status=status.HTTP_403_FORBIDDEN)
+        if not user.check_password(str(request.data.get('secret', ''))):
+            user.failed_logins += 1
+            locked = user.failed_logins >= MAX_FAILED_LOGINS
+            if locked:
+                user.locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
+                user.failed_logins = 0
+            user.save(update_fields=['failed_logins', 'locked_until'])
+            return Response({'detail': 'Wrong PIN.', 'locked': locked},
+                            status=status.HTTP_403_FORBIDDEN if locked else status.HTTP_400_BAD_REQUEST)
+        if user.failed_logins:
+            user.failed_logins = 0
+            user.save(update_fields=['failed_logins'])
         return Response(status=204)
 
 

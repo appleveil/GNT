@@ -255,9 +255,17 @@ class CashierPicksAtLoginTests(APITestCase):
         self.owner = StaffUser.objects.create_user(username='own_pick', password='x', role=StaffUser.Role.OWNER)
         self.cashier = StaffUser.objects.create_user(username='cash_pick', password='1234', role=StaffUser.Role.CASHIER)
 
+    def _go_stale(self):
+        from datetime import timedelta
+        CashierAssignment.objects.filter(user=self.cashier).update(last_seen_at=timezone.now() - timedelta(minutes=30))
+
+    def _login(self, **extra):
+        return self.client.post('/api/auth/login/', {'username': 'cash_pick', 'password': '1234', **extra})
+
     def test_login_and_logout_drop_the_last_pick(self):
         gd = services.open_game_day(801, timezone.now(), self.owner)
         services.assign_cashier_to_game_day(self.cashier, gd)
+        self._go_stale()  # the earlier session was simply closed, not live
         resp = self.client.post('/api/auth/login/', {'username': 'cash_pick', 'password': '1234'})
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(CashierAssignment.objects.filter(user=self.cashier).exists())
@@ -294,3 +302,45 @@ class CashierPicksAtLoginTests(APITestCase):
         self.client.post('/api/auth/logout/', {})
         left = ActivityLog.objects.get(actor=self.cashier, action=ActivityLog.Action.GAME_LEFT)
         self.assertEqual(left.game_day_id, second.pk)
+
+    def test_live_game_on_another_device_asks_before_taking_over(self):
+        gd = services.open_game_day(806, timezone.now(), self.owner)
+        first = self._login()
+        self.assertEqual(first.status_code, 200)
+        services.assign_cashier_to_game_day(self.cashier, gd)
+
+        asked = self._login()
+        self.assertEqual(asked.status_code, 409)
+        self.assertEqual(asked.data['code'], 'game_in_use')
+        self.assertIn('Game-Day #806', asked.data['game'])
+        self.assertTrue(CashierAssignment.objects.filter(user=self.cashier).exists())  # nothing taken yet
+
+        took = self._login(takeover=True)
+        self.assertEqual(took.status_code, 200)
+        self.assertEqual(CashierAssignment.objects.get(user=self.cashier).game_day_id, gd.pk)  # same game kept
+
+        # The first device's tokens stop working the moment someone takes over.
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {first.data['access']}")
+        self.assertEqual(self.client.get('/api/game-days/current/').status_code, 401)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {took.data['access']}")
+        self.assertEqual(self.client.get('/api/game-days/current/').status_code, 200)
+
+    def test_stale_session_is_not_asked_about(self):
+        gd = services.open_game_day(807, timezone.now(), self.owner)
+        services.assign_cashier_to_game_day(self.cashier, gd)
+        self._go_stale()
+        resp = self._login()
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(CashierAssignment.objects.filter(user=self.cashier).exists())  # chooses again
+
+    def test_unlock_checks_the_pin_and_counts_failures(self):
+        self.client.force_authenticate(self.cashier)
+        self.assertEqual(self.client.post('/api/auth/unlock/', {'secret': '1234'}).status_code, 204)
+        bad = self.client.post('/api/auth/unlock/', {'secret': '9999'})
+        self.assertEqual(bad.status_code, 400)
+        for _ in range(4):
+            last = self.client.post('/api/auth/unlock/', {'secret': '9999'})
+        self.assertEqual(last.status_code, 403)
+        self.assertTrue(last.data['locked'])
+        self.cashier.refresh_from_db()
+        self.assertIsNotNone(self.cashier.locked_until)
