@@ -770,15 +770,30 @@ def assign_cashier_to_game_day(user, game_day):
     return game_day
 
 
-def release_cashier_game(user):
-    """Login/logout drops a Cashier's pick; the activity log keeps who left which game, and when."""
+def release_cashier_game(user, released_by=None):
+    """Login/logout drops a Cashier's pick; the activity log keeps who left which game, and when.
+    `released_by` is the Owner / Floor Manager who freed it (2026-12-13), recorded in the log."""
     assignment = CashierAssignment.objects.filter(user=user).select_related('game_day__table', 'game_day__game').first()
     if assignment is None:
         return
     game_day = assignment.game_day
     assignment.delete()
-    log_activity(user, ActivityLog.Action.GAME_LEFT, f'Stopped working {game_day_label(game_day)}',
-                 game_day=game_day, details={'game_day': game_day.pk})
+    details = {'game_day': game_day.pk}
+    summary = f'Stopped working {game_day_label(game_day)}'
+    if released_by is not None:
+        details['released_by'] = released_by.pk
+        summary += f' (released by {released_by.get_full_name() or released_by.username})'
+    log_activity(released_by or user, ActivityLog.Action.GAME_LEFT, summary, game_day=game_day, details=details)
+
+
+def release_cashier_from_game_day(game_day, cashier_id, operator):
+    """The Owner or a Floor Manager frees a game a Cashier is holding (a dead tablet, a forgotten login)."""
+    if operator.role not in (StaffUser.Role.OWNER, StaffUser.Role.FLOOR_MANAGER):
+        raise AuthorizationError('Only the Owner or a Floor Manager can release a Cashier.')
+    held = CashierAssignment.objects.filter(game_day=game_day, user_id=cashier_id).select_related('user').first()
+    if held is None:
+        raise InvalidStateError('That Cashier is not working this game.')
+    release_cashier_game(held.user, released_by=operator)
 
 
 def _chip_set(game_day):

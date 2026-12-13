@@ -18,8 +18,15 @@ SESSION_LIVE_MINUTES = 10
 TOUCH_EVERY_SECONDS = 60
 
 
-def cashier_session_is_live(assignment):
-    return assignment.last_seen_at >= timezone.now() - timedelta(minutes=SESSION_LIVE_MINUTES)
+def session_live_minutes():
+    """How long a quiet Cashier session still holds its game (Owner setting; 10 by default)."""
+    from gaming.models import ClubSettings
+    return ClubSettings.load().session_live_minutes or SESSION_LIVE_MINUTES
+
+
+def cashier_session_is_live(assignment, minutes=None):
+    minutes = session_live_minutes() if minutes is None else minutes
+    return assignment.last_seen_at >= timezone.now() - timedelta(minutes=minutes)
 
 
 class SessionJWTAuthentication(JWTAuthentication):

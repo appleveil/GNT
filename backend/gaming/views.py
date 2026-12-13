@@ -109,6 +109,12 @@ class GameDayViewSet(viewsets.ReadOnlyModelViewSet):
         game_day = services.assign_cashier_to_game_day(request.user, self.get_object())
         return Response(GameDaySerializer(game_day).data)
 
+    @action(detail=True, methods=['post'], url_path='release-cashier')
+    def release_cashier(self, request, pk=None):
+        """Owner / Floor Manager frees a Cashier's hold on this game; the Cashier lands on "Choose your game"."""
+        services.release_cashier_from_game_day(self.get_object(), request.data.get('cashier'), request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @action(detail=True, methods=['post'])
     def move(self, request, pk=None):
         """Move a player's chips from this game to another open game (same chips only)."""

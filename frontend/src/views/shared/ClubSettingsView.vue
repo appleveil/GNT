@@ -222,6 +222,27 @@ async function onSaveIdleLock() {
   }
 }
 
+// ── How long a quiet Cashier session holds its game (Owner-only) ────────
+const sessionLiveInput = ref('')
+const sessionLiveSaving = ref(false)
+async function onSaveSessionLive() {
+  const minutes = Number(sessionLiveInput.value)
+  if (!Number.isInteger(minutes) || minutes < 2 || minutes > 120) {
+    toast.error('Enter whole minutes between 2 and 120.')
+    return
+  }
+  sessionLiveSaving.value = true
+  try {
+    const { data } = await api.patch('/club-settings/', { session_live_minutes: minutes })
+    clubSettings.current = data
+    toast.success('Updated.')
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not update that setting.').message)
+  } finally {
+    sessionLiveSaving.value = false
+  }
+}
+
 // ── Cashier permissions (Owner-only) ────────────────────────────────────
 const cashierPayoutToggling = ref(false)
 async function onToggleCashierCanInitiatePayout() {
@@ -438,6 +459,7 @@ onMounted(async () => {
     minPlayerTimeInput.value = clubSettings.current.min_player_time_minutes
     awayMaxInput.value = clubSettings.current.away_max_minutes
     idleLockInput.value = clubSettings.current.idle_lock_minutes
+    sessionLiveInput.value = clubSettings.current.session_live_minutes
   }
   if (auth.user?.role === 'OWNER') loadRates()
 })
@@ -819,6 +841,16 @@ async function removeClubBank(b) {
             >
               <span class="switch-knob" />
             </button>
+          </div>
+          <div class="toggle-row">
+            <div class="row-info">
+              <div class="row-name">A quiet Cashier still holds their game for (minutes)</div>
+              <div class="row-sub">After this long with the screen closed or offline, another Cashier can take the game. An open screen stays live.</div>
+            </div>
+            <form class="inline-save" @submit.prevent="onSaveSessionLive">
+              <input v-model="sessionLiveInput" type="number" min="2" max="120" step="1" class="ff idle-lock-input">
+              <button class="btn btn--secondary" type="submit" :disabled="sessionLiveSaving">{{ sessionLiveSaving ? 'Saving…' : 'Save' }}</button>
+            </form>
           </div>
           <div class="toggle-row">
             <div class="row-info">

@@ -361,9 +361,10 @@ def open_game_days():
 
 def live_cashier_assignments(game_day):
     """Cashiers currently on this game with a live session (seen in the last few minutes)."""
-    from accounts.authentication import cashier_session_is_live
+    from accounts.authentication import cashier_session_is_live, session_live_minutes
     rows = game_day.assigned_cashiers.select_related('user') if game_day.pk else []
-    return [a for a in rows if cashier_session_is_live(a)]
+    minutes = session_live_minutes()
+    return [a for a in rows if cashier_session_is_live(a, minutes)]
 
 
 def assigned_game_day(user):

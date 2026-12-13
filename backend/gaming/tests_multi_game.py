@@ -407,3 +407,40 @@ class OneCashierPerGameTests(APITestCase):
         resp = self.client.patch('/api/club-settings/', {'one_cashier_per_game': True})
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.data['one_cashier_per_game'])
+
+    def test_owner_releases_a_cashier_and_it_is_logged(self):
+        self._turn_on()
+        services.assign_cashier_to_game_day(self.ali, self.gd)
+        self.client.force_authenticate(self.owner)
+        resp = self.client.post(f'/api/game-days/{self.gd.pk}/release-cashier/', {'cashier': self.ali.pk})
+        self.assertEqual(resp.status_code, 204)
+        self.assertFalse(CashierAssignment.objects.filter(user=self.ali).exists())
+        entry = ActivityLog.objects.filter(action=ActivityLog.Action.GAME_LEFT).latest('id')
+        self.assertIn('released by', entry.summary)
+        services.assign_cashier_to_game_day(self.simbi, self.gd)  # the game is free now
+
+    def test_a_cashier_cannot_release_another_cashier(self):
+        services.assign_cashier_to_game_day(self.ali, self.gd)
+        self.client.force_authenticate(self.simbi)
+        resp = self.client.post(f'/api/game-days/{self.gd.pk}/release-cashier/', {'cashier': self.ali.pk})
+        self.assertEqual(resp.status_code, 403)
+        self.assertTrue(CashierAssignment.objects.filter(user=self.ali).exists())
+
+    def test_releasing_someone_not_on_the_game_is_refused(self):
+        self.client.force_authenticate(self.owner)
+        resp = self.client.post(f'/api/game-days/{self.gd.pk}/release-cashier/', {'cashier': self.ali.pk})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_quiet_window_is_a_club_setting(self):
+        from datetime import timedelta
+        self._turn_on()
+        services.assign_cashier_to_game_day(self.ali, self.gd)
+        CashierAssignment.objects.filter(user=self.ali).update(last_seen_at=timezone.now() - timedelta(minutes=5))
+        ClubSettings.objects.filter(pk=1).update(session_live_minutes=3)
+        services.assign_cashier_to_game_day(self.simbi, self.gd)  # 5 min quiet > 3 min window: free
+        self.assertEqual(CashierAssignment.objects.get(game_day=self.gd).user_id, self.simbi.pk)
+
+    def test_window_must_be_2_to_120_minutes(self):
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.client.patch('/api/club-settings/', {'session_live_minutes': 1}).status_code, 400)
+        self.assertEqual(self.client.patch('/api/club-settings/', {'session_live_minutes': 30}).status_code, 200)

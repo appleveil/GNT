@@ -195,6 +195,9 @@ class ClubSettings(models.Model):
     # 2026-12-13: when on, only one Cashier can work a game at a time (a second one is told who has it).
     # Off = several Cashiers per game, as before. Shift handover counts are NOT built (see PLAN.md).
     one_cashier_per_game = models.BooleanField(default=False)
+    # 2026-12-13: how many quiet minutes before a Cashier's session stops holding its game (and a login on
+    # another device stops asking "continue here?"). The open game screen refreshes every 15 s, so an open page stays live.
+    session_live_minutes = models.PositiveSmallIntegerField(default=10)
 
     observe_min_player_time = models.BooleanField(default=False)
     min_player_time_minutes = models.PositiveIntegerField(default=240)  # 4 hours; 30-min increments, 30-min floor

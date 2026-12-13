@@ -8,7 +8,8 @@
  * used as the "Switch game" picker for everyone else, where it only changes
  * which game they're looking at.
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import api from '@/api/axios'
 import { useGameDayStore } from '@/stores/gameDay'
 import { useAuthStore } from '@/stores/auth'
 import { useClubSettingsStore } from '@/stores/clubSettings'
@@ -36,6 +37,18 @@ function takenBy(g) {
   return other ? other.name : null
 }
 
+const canRelease = computed(() => auth.isOwner || auth.isFloorManager)
+async function release(g, w) {
+  if (!window.confirm(`Release ${w.name} from this game? They will have to choose a game again.`)) return
+  try {
+    await api.post(`/game-days/${g.id}/release-cashier/`, { cashier: w.id })
+    toast.success(`${w.name} released.`)
+    await gameDay.fetchOpenGames({ silent: true })
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not release that Cashier.').message)
+  }
+}
+
 async function pick(g) {
   busyId.value = g.id
   try {
@@ -57,8 +70,9 @@ async function pick(g) {
       <template v-if="canOpen"> Or open a new game.</template>
     </p>
     <div class="game-list">
+      <div v-for="g in gameDay.openGames" :key="g.id" class="game-item">
       <button
-        v-for="g in gameDay.openGames" :key="g.id" type="button" class="game-row"
+        type="button" class="game-row"
         :class="{ 'game-row--current': g.id === gameDay.current?.id }" :disabled="busyId !== null || !!takenBy(g)" @click="pick(g)"
       >
         <span class="game-name">{{ g.table_name || g.game_name || 'Game' }}</span>
@@ -67,6 +81,12 @@ async function pick(g) {
         <span v-else-if="busyId === g.id" class="game-tag">…</span>
         <span v-else-if="takenBy(g)" class="game-tag">{{ takenBy(g) }} is working this</span>
       </button>
+      <div v-if="canRelease && g.working_cashiers?.length" class="working">
+        <span v-for="w in g.working_cashiers" :key="w.id" class="working-chip">
+          {{ w.name }} <button type="button" class="link-btn" @click="release(g, w)">Release</button>
+        </span>
+      </div>
+      </div>
     </div>
     <button v-if="canOpen" class="btn btn--secondary" type="button" :disabled="opening || busyId !== null" @click="emit('open-new')">
       {{ opening ? 'Loading…' : 'Open a new game' }}
@@ -81,6 +101,9 @@ async function pick(g) {
   display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; text-align: left; padding: 12px 14px;
   border: 1px solid var(--border, #d8d8d8); border-radius: 10px; background: var(--surface, #fff); cursor: pointer;
 }
+.game-item { display: flex; flex-direction: column; gap: 4px; }
+.working { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted, #6b6b6b); padding: 0 4px; }
+.link-btn { background: none; border: 0; padding: 0 2px; color: var(--accent, #2f6f4e); cursor: pointer; text-decoration: underline; font-size: 13px; }
 .game-row:disabled { opacity: 0.6; cursor: default; }
 .game-row--current { border-color: var(--accent, #2f6f4e); }
 .game-name { font-weight: 600; }

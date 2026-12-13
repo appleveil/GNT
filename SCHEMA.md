@@ -217,3 +217,5 @@ erDiagram
 ## One Cashier per game (2026-12-13)
 
 `ClubSettings.one_cashier_per_game` (bool, default False). `assign_cashier_to_game_day` (atomic, locks the game-day row) refuses a Cashier when another Cashier has a live session on that game (`selectors.live_cashier_assignments`; live = seen in the last 10 minutes); abandoned sessions are released. `GameDaySerializer.working_cashiers` lists `{id, name}` for the chooser. No shift/handover records exist — see PLAN.md.
+
+`ClubSettings.session_live_minutes` (default 10, allowed 2–120) is the quiet window after which a Cashier session stops holding its game and stops triggering the "continue here?" prompt. `POST /game-days/{id}/release-cashier/ {cashier}` (Owner or Floor Manager) frees a Cashier's hold; the Activity log records "released by …". Migration gaming 0044.
