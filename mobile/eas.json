@@ -33,14 +33,16 @@
       },
       "env": {
         "APP_VARIANT": "elucid",
-        "EXPO_PUBLIC_API_URL": "https://elucid.up.railway.app"
+        "EXPO_PUBLIC_API_URL": "https://elucid.up.railway.app",
+        "EXPO_PUBLIC_APP_NAME": "Elucid Owner"
       }
     },
     "elucid-store": {
       "autoIncrement": true,
       "env": {
         "APP_VARIANT": "elucid",
-        "EXPO_PUBLIC_API_URL": "https://elucid.up.railway.app"
+        "EXPO_PUBLIC_API_URL": "https://elucid.up.railway.app",
+        "EXPO_PUBLIC_APP_NAME": "Elucid Owner"
       }
     },
     "ocean7": {
@@ -50,14 +52,16 @@
       },
       "env": {
         "APP_VARIANT": "ocean7",
-        "EXPO_PUBLIC_API_URL": "https://ocean7.ithenalogic.com"
+        "EXPO_PUBLIC_API_URL": "https://ocean7.ithenalogic.com",
+        "EXPO_PUBLIC_APP_NAME": "Ocean 7 Owner"
       }
     },
     "ocean7-store": {
       "autoIncrement": true,
       "env": {
         "APP_VARIANT": "ocean7",
-        "EXPO_PUBLIC_API_URL": "https://ocean7.ithenalogic.com"
+        "EXPO_PUBLIC_API_URL": "https://ocean7.ithenalogic.com",
+        "EXPO_PUBLIC_APP_NAME": "Ocean 7 Owner"
       }
     }
   },

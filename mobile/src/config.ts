@@ -5,3 +5,6 @@
  * club (tenant) from the Host header, so it has to match a tenants.Domain row.
  */
 export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+
+/** Shown on the login screen. Set per build profile (eas.json); the default is the original app's name. */
+export const APP_NAME = process.env.EXPO_PUBLIC_APP_NAME || 'LPC Owner';

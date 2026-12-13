@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../auth/AuthContext';
-import { API_BASE_URL } from '../config';
+import { API_BASE_URL, APP_NAME } from '../config';
 import { Banner, Field, KeyboardAvoidingScreen, PrimaryButton, Screen, TextField } from '../components/ui';
 import { colors, spacing } from '../theme/tokens';
 
@@ -35,7 +35,7 @@ export default function LoginScreen() {
           contentContainerStyle={[styles.content, { paddingTop: insets.top + 64, paddingBottom: insets.bottom + spacing.xl }]}
           keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.title}>LPC Owner</Text>
+          <Text style={styles.title}>{APP_NAME}</Text>
           <Text style={styles.subtitle}>Sign in with your Owner account.</Text>
 
           {!API_BASE_URL ? (
