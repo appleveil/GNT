@@ -13,7 +13,9 @@
     },
     "preview": {
       "distribution": "internal",
-      "android": { "buildType": "apk" },
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://club-backend-production-de63d009.up.railway.app"
       }
@@ -22,6 +24,40 @@
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://club-backend-production-de63d009.up.railway.app"
+      }
+    },
+    "elucid": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "APP_VARIANT": "elucid",
+        "EXPO_PUBLIC_API_URL": "https://elucid.up.railway.app"
+      }
+    },
+    "elucid-store": {
+      "autoIncrement": true,
+      "env": {
+        "APP_VARIANT": "elucid",
+        "EXPO_PUBLIC_API_URL": "https://elucid.up.railway.app"
+      }
+    },
+    "ocean7": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "APP_VARIANT": "ocean7",
+        "EXPO_PUBLIC_API_URL": "https://ocean7.ithenalogic.com"
+      }
+    },
+    "ocean7-store": {
+      "autoIncrement": true,
+      "env": {
+        "APP_VARIANT": "ocean7",
+        "EXPO_PUBLIC_API_URL": "https://ocean7.ithenalogic.com"
       }
     }
   },
