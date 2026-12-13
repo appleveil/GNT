@@ -48,6 +48,10 @@ SHARED_APPS = [
     'django.contrib.staticfiles',
     'corsheaders',
     'rest_framework',
+    # Celery's result and beat tables live once, in `public`: the worker
+    # (provision_club, nightly stats) runs outside any club's schema.
+    'django_celery_results',
+    'django_celery_beat',
 ]
 
 TENANT_APPS = [
@@ -57,8 +61,6 @@ TENANT_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'rest_framework_simplejwt.token_blacklist',
-    'django_celery_results',
-    'django_celery_beat',
     'accounts',
     'gaming',
     'payments',

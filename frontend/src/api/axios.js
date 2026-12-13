@@ -17,8 +17,17 @@ import router from '@/router'
 import { beginRequest, endRequest } from '@/composables/useNetworkActivity'
 import { useToast } from '@/composables/useToast'
 
+// In dev each club is its own host (towers.localhost:5173), and the API must be
+// reached on the same host so the backend picks the right club. Production
+// keeps using VITE_API_URL.
+function apiBaseURL() {
+  const host = window.location.hostname
+  if (import.meta.env.DEV && host.endsWith('.localhost')) return `http://${host}:8000/api`
+  return import.meta.env.VITE_API_URL
+}
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL,
+  baseURL: apiBaseURL(),
   headers: { 'Content-Type': 'application/json' },
 })
 
