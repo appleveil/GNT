@@ -359,6 +359,13 @@ def open_game_days():
     return GameDay.objects.filter(status=GameDay.Status.OPEN).select_related('game', 'table').order_by('started_at', 'id')
 
 
+def live_cashier_assignments(game_day):
+    """Cashiers currently on this game with a live session (seen in the last few minutes)."""
+    from accounts.authentication import cashier_session_is_live
+    rows = game_day.assigned_cashiers.select_related('user') if game_day.pk else []
+    return [a for a in rows if cashier_session_is_live(a)]
+
+
 def assigned_game_day(user):
     """The open game-day a Cashier is working, or None."""
     from .models import CashierAssignment

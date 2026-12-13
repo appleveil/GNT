@@ -10,6 +10,8 @@
  */
 import { ref } from 'vue'
 import { useGameDayStore } from '@/stores/gameDay'
+import { useAuthStore } from '@/stores/auth'
+import { useClubSettingsStore } from '@/stores/clubSettings'
 import { useToast } from '@/composables/useToast'
 import { readApiError } from '@/utils/apiError'
 
@@ -20,10 +22,19 @@ defineProps({
 })
 const emit = defineEmits(['picked', 'open-new'])
 const gameDay = useGameDayStore()
+const auth = useAuthStore()
+const clubSettings = useClubSettingsStore()
 const toast = useToast()
 const busyId = ref(null)
 
 const KIND_LABEL = { POKER: 'Live poker', TABLE_GAME: 'Table game', SLOTS: 'Slots', OTHER: 'Game' }
+
+// Another Cashier's live session on this game (the server enforces it; this just says so up front).
+function takenBy(g) {
+  if (!gameDay.isCashier || !clubSettings.current?.one_cashier_per_game) return null
+  const other = (g.working_cashiers || []).find(w => w.id !== auth.user?.id)
+  return other ? other.name : null
+}
 
 async function pick(g) {
   busyId.value = g.id
@@ -48,12 +59,13 @@ async function pick(g) {
     <div class="game-list">
       <button
         v-for="g in gameDay.openGames" :key="g.id" type="button" class="game-row"
-        :class="{ 'game-row--current': g.id === gameDay.current?.id }" :disabled="busyId !== null" @click="pick(g)"
+        :class="{ 'game-row--current': g.id === gameDay.current?.id }" :disabled="busyId !== null || !!takenBy(g)" @click="pick(g)"
       >
         <span class="game-name">{{ g.table_name || g.game_name || 'Game' }}</span>
         <span class="game-meta">{{ KIND_LABEL[g.game_kind] || 'Game' }} &middot; Game-Day #{{ g.number }}</span>
         <span v-if="g.id === gameDay.current?.id" class="game-tag">current</span>
         <span v-else-if="busyId === g.id" class="game-tag">…</span>
+        <span v-else-if="takenBy(g)" class="game-tag">{{ takenBy(g) }} is working this</span>
       </button>
     </div>
     <button v-if="canOpen" class="btn btn--secondary" type="button" :disabled="opening || busyId !== null" @click="emit('open-new')">

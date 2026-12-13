@@ -2855,3 +2855,15 @@ Not done: no UI to edit a player's card number (the field is in the API and matc
 Built: a Cashier has one live session (a `sid` in the token; a login on another device asks "continue here?" when the first holds a game, and taking over keeps the game); an idle screen lock on the Cashier's web screen (PIN unlocks, game kept; Owner sets the minutes in Settings, 0 = off); game picks, switches and leaving recorded in the Activity log.
 
 Not done: shift handover counts between cashiers on one table; the lock on mobile (mobile is Owner-only); a "locked" entry in the Activity log.
+
+## One Cashier per game, and shift handover (2026-12-13)
+
+Built: club setting `one_cashier_per_game` (Settings → Cashier permissions; off by default, so clubs keep several Cashiers per game). When on, a Cashier who picks a game another Cashier has a live session on is told who has it; the game frees up when that Cashier logs out or their session goes quiet for 10 minutes; the chooser shows "Ali is working this". The server enforces it (row-locked, so two picks at once can't both win). Migration gaming 0043.
+
+**Not built, kept for when a client asks — shift handover with counts:**
+- A *shift record* per Cashier per game (who, from/to, opening and closing chip count, who agreed).
+- "End my shift" shows expected figures (chips out/in, cash, transfers, float); the outgoing Cashier counts the chips and enters the number; the system shows the difference.
+- The incoming Cashier accepts, or disputes (flags it for the Owner/Floor Manager). Accepted closing count becomes the next shift's opening count. Same accept / send-back pattern as "Move to another table".
+- Game-day close shows a per-shift breakdown; if a shift is still open at close, it ends automatically.
+- Open points: a "waiting for next Cashier" state; reports that total a game-day must stay correct.
+- Size: medium-large (new model, services, two screens, per-shift figures at close, many new tests). The lock above is the small first step; the setting would grow into "one at a time + handover counts".

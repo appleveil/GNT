@@ -737,6 +737,7 @@ def leave_table(game_day, player, operator=None):
     return seat
 
 
+@db_transaction.atomic
 def assign_cashier_to_game_day(user, game_day):
     """A Cashier picks the game they are working (one at a time; picking again replaces the last)."""
     if game_day.status != GameDay.Status.OPEN:
@@ -744,6 +745,19 @@ def assign_cashier_to_game_day(user, game_day):
     previous = CashierAssignment.objects.filter(user=user).select_related('game_day__table', 'game_day__game').first()
     if previous is not None and previous.game_day_id == game_day.pk:
         return game_day
+    if ClubSettings.load().one_cashier_per_game:
+        # Lock the game row so two Cashiers picking at once can't both get it.
+        game_day = GameDay.objects.select_for_update().get(pk=game_day.pk)
+        others = [a for a in selectors.live_cashier_assignments(game_day) if a.user_id != user.pk]
+        if others:
+            name = others[0].user.get_full_name() or others[0].user.username
+            raise InvalidStateError(
+                f'{name} is working {game_day_label(game_day)}. Ask them to log out, '
+                'or ask the Owner to move them.'
+            )
+        # A session that was simply abandoned no longer holds the game.
+        for stale in game_day.assigned_cashiers.exclude(user=user):
+            release_cashier_game(stale.user)
     CashierAssignment.objects.update_or_create(user=user, defaults={'game_day': game_day})
     # Who worked which game, and when (2026-12-13) — the trail for tracing a shortfall to a person and a time.
     details = {'game_day': game_day.pk}

@@ -213,3 +213,7 @@ erDiagram
 - `gaming.ClubSettings.idle_lock_minutes` (default 5, 0 = off): a Cashier's web screen locks after that long idle. `POST /api/auth/unlock/ {secret}` checks the PIN (wrong tries share the login lockout) and the game is kept. The locked flag is in sessionStorage so a reload doesn't skip it.
 - Activity log: `GAME_STARTED` and `GAME_LEFT` record who worked which game, and when.
 - Migrations: accounts 0015, gaming 0041–0042.
+
+## One Cashier per game (2026-12-13)
+
+`ClubSettings.one_cashier_per_game` (bool, default False). `assign_cashier_to_game_day` (atomic, locks the game-day row) refuses a Cashier when another Cashier has a live session on that game (`selectors.live_cashier_assignments`; live = seen in the last 10 minutes); abandoned sessions are released. `GameDaySerializer.working_cashiers` lists `{id, name}` for the chooser. No shift/handover records exist — see PLAN.md.

@@ -344,3 +344,66 @@ class CashierPicksAtLoginTests(APITestCase):
         self.assertTrue(last.data['locked'])
         self.cashier.refresh_from_db()
         self.assertIsNotNone(self.cashier.locked_until)
+
+
+class OneCashierPerGameTests(APITestCase):
+    """2026-12-13: with `one_cashier_per_game` on, a game has one live Cashier at a time."""
+
+    def setUp(self):
+        self.owner = StaffUser.objects.create_user(username='own_one', password='x', role=StaffUser.Role.OWNER)
+        self.ali = StaffUser.objects.create_user(username='ali_one', password='1234', role=StaffUser.Role.CASHIER)
+        self.simbi = StaffUser.objects.create_user(username='simbi_one', password='1234', role=StaffUser.Role.CASHIER)
+        ClubSettings.objects.update_or_create(pk=1, defaults={'require_approval_open_game_day': False})
+        self.gd = services.open_game_day(901, timezone.now(), self.owner)
+
+    def _turn_on(self):
+        ClubSettings.objects.filter(pk=1).update(one_cashier_per_game=True)
+
+    def test_off_by_default_several_cashiers_share_a_game(self):
+        services.assign_cashier_to_game_day(self.ali, self.gd)
+        services.assign_cashier_to_game_day(self.simbi, self.gd)
+        self.assertEqual(CashierAssignment.objects.filter(game_day=self.gd).count(), 2)
+
+    def test_second_cashier_is_refused_and_told_who_has_it(self):
+        self._turn_on()
+        services.assign_cashier_to_game_day(self.ali, self.gd)
+        self.client.force_authenticate(self.simbi)
+        resp = self.client.post(f'/api/game-days/{self.gd.pk}/work-here/')
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('ali_one', str(resp.data))
+        self.assertFalse(CashierAssignment.objects.filter(user=self.simbi).exists())
+
+    def test_same_cashier_picking_again_is_fine(self):
+        self._turn_on()
+        services.assign_cashier_to_game_day(self.ali, self.gd)
+        services.assign_cashier_to_game_day(self.ali, self.gd)
+        self.assertEqual(CashierAssignment.objects.filter(game_day=self.gd).count(), 1)
+
+    def test_game_frees_up_when_the_first_cashier_logs_out(self):
+        self._turn_on()
+        services.assign_cashier_to_game_day(self.ali, self.gd)
+        services.release_cashier_game(self.ali)
+        services.assign_cashier_to_game_day(self.simbi, self.gd)
+        self.assertEqual(CashierAssignment.objects.get(game_day=self.gd).user_id, self.simbi.pk)
+
+    def test_abandoned_session_does_not_hold_the_game(self):
+        from datetime import timedelta
+        self._turn_on()
+        services.assign_cashier_to_game_day(self.ali, self.gd)
+        CashierAssignment.objects.filter(user=self.ali).update(last_seen_at=timezone.now() - timedelta(minutes=30))
+        services.assign_cashier_to_game_day(self.simbi, self.gd)
+        self.assertEqual(list(CashierAssignment.objects.filter(game_day=self.gd).values_list('user', flat=True)),
+                         [self.simbi.pk])
+
+    def test_open_games_lists_who_is_working_each(self):
+        self._turn_on()
+        services.assign_cashier_to_game_day(self.ali, self.gd)
+        self.client.force_authenticate(self.simbi)
+        resp = self.client.get('/api/game-days/open-games/')
+        self.assertEqual([w['id'] for w in resp.data['results'][0]['working_cashiers']], [self.ali.pk])
+
+    def test_owner_can_turn_it_on(self):
+        self.client.force_authenticate(self.owner)
+        resp = self.client.patch('/api/club-settings/', {'one_cashier_per_game': True})
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.data['one_cashier_per_game'])

@@ -192,6 +192,10 @@ class ClubSettings(models.Model):
     # unlocks it with the game kept. 0 turns the lock off.
     idle_lock_minutes = models.PositiveSmallIntegerField(default=5)
 
+    # 2026-12-13: when on, only one Cashier can work a game at a time (a second one is told who has it).
+    # Off = several Cashiers per game, as before. Shift handover counts are NOT built (see PLAN.md).
+    one_cashier_per_game = models.BooleanField(default=False)
+
     observe_min_player_time = models.BooleanField(default=False)
     min_player_time_minutes = models.PositiveIntegerField(default=240)  # 4 hours; 30-min increments, 30-min floor
 

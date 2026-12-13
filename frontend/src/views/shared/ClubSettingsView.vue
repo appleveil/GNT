@@ -238,6 +238,21 @@ async function onToggleCashierCanInitiatePayout() {
   }
 }
 
+const oneCashierToggling = ref(false)
+async function onToggleOneCashierPerGame() {
+  oneCashierToggling.value = true
+  try {
+    const { data } = await api.patch('/club-settings/', {
+      one_cashier_per_game: !clubSettings.current.one_cashier_per_game,
+    })
+    clubSettings.current = data
+  } catch (err) {
+    toast.error(readApiError(err, 'Could not update that setting.').message)
+  } finally {
+    oneCashierToggling.value = false
+  }
+}
+
 const autoIssueToggling = ref(false)
 async function onToggleAutoIssueBuyIn() {
   autoIssueToggling.value = true
@@ -787,6 +802,20 @@ async function removeClubBank(b) {
               :disabled="autoIssueToggling" role="switch"
               :aria-checked="clubSettings.current.auto_issue_buy_in_on_seating"
               @click="onToggleAutoIssueBuyIn"
+            >
+              <span class="switch-knob" />
+            </button>
+          </div>
+          <div class="toggle-row">
+            <div class="row-info">
+              <div class="row-name">Only one Cashier per game at a time</div>
+              <div class="row-sub">A second Cashier can't pick a game someone else is working until that Cashier logs out. Off lets several Cashiers share a game.</div>
+            </div>
+            <button
+              class="switch" type="button" :class="{ 'switch--on': clubSettings.current.one_cashier_per_game }"
+              :disabled="oneCashierToggling" role="switch"
+              :aria-checked="clubSettings.current.one_cashier_per_game"
+              @click="onToggleOneCashierPerGame"
             >
               <span class="switch-knob" />
             </button>

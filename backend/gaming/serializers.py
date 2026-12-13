@@ -45,7 +45,7 @@ class ClubSettingsSerializer(serializers.ModelSerializer):
             'require_approval_open_game_day', 'require_approval_close_game_day', 'require_approval_issue_chips',
             'require_approval_return_chips', 'require_approval_add_tip', 'require_approval_add_rake',
             'payout_auto_approve_threshold', 'owner_dashboard_game_day_enabled',
-            'cashier_can_initiate_payout', 'idle_lock_minutes',
+            'cashier_can_initiate_payout', 'idle_lock_minutes', 'one_cashier_per_game',
             'observe_min_player_time', 'min_player_time_minutes',
             'track_away_from_table', 'away_max_minutes',
             'auto_issue_buy_in_on_seating', 'deals_list_scope',
@@ -118,6 +118,7 @@ class GameDaySerializer(serializers.ModelSerializer):
     table_name = serializers.CharField(source='table.name', read_only=True, default=None)
     is_poker = serializers.BooleanField(read_only=True)
     pending_arrivals = serializers.SerializerMethodField()
+    working_cashiers = serializers.SerializerMethodField()
 
     class Meta:
         model = GameDay
@@ -126,7 +127,7 @@ class GameDaySerializer(serializers.ModelSerializer):
             'opened_by', 'opened_by_floor_manager', 'closed_by', 'closed_by_floor_manager', 'summary',
             # Added 2026-09-21 — see Game/Table/GameDay.buy_in_amount.
             'game', 'table', 'buy_in_amount', 'max_players',
-            'night', 'game_name', 'game_kind', 'chip_set', 'table_name', 'is_poker', 'pending_arrivals',
+            'night', 'game_name', 'game_kind', 'chip_set', 'table_name', 'is_poker', 'pending_arrivals', 'working_cashiers',
         ]
         read_only_fields = fields
 
@@ -159,6 +160,12 @@ class GameDaySerializer(serializers.ModelSerializer):
 
     def get_max_players(self, obj):
         return selectors.max_active_players(obj)
+
+    def get_working_cashiers(self, obj):
+        # Who is on this game right now (a live session) — the chooser shows it and greys the game out
+        # when the club allows one Cashier per game. Names only; no balances.
+        return [{'id': a.user_id, 'name': a.user.get_full_name() or a.user.username}
+                for a in selectors.live_cashier_assignments(obj)]
 
 
 class GameDaySummaryPreviewSerializer(serializers.Serializer):
