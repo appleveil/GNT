@@ -885,6 +885,8 @@ class ActivityLog(models.Model):
         CLUB_BANK_ACCOUNT_CHANGED = 'CLUB_BANK_ACCOUNT_CHANGED', 'Changed a club bank account'
         PLAYER_CREATED = 'PLAYER_CREATED', 'Registered a player'
         LOGIN = 'LOGIN', 'Logged in'
+        GAME_STARTED = 'GAME_STARTED', 'Started working a game'
+        GAME_LEFT = 'GAME_LEFT', 'Stopped working a game'
 
     actor = models.ForeignKey(
         'accounts.StaffUser', on_delete=models.SET_NULL, null=True, blank=True, related_name='activity_logs',

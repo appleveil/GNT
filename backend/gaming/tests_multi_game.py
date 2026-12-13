@@ -16,7 +16,7 @@ from lpc_backend.testing import APITestCase
 
 from . import selectors, services
 from .exceptions import AuthorizationError, InvalidStateError
-from .models import CashierAssignment, ClubSettings, Game, GameDay, GameDayPlayer, Table, Transaction
+from .models import ActivityLog, CashierAssignment, ClubSettings, Game, GameDay, GameDayPlayer, Table, Transaction
 
 
 class MultiGameBase(APITestCase):
@@ -275,3 +275,22 @@ class CashierPicksAtLoginTests(APITestCase):
         resp = self.client.post('/api/game-days/open/', {'number': 803})
         self.assertEqual(resp.status_code, 201, resp.data)
         self.assertEqual(CashierAssignment.objects.get(user=self.cashier).game_day_id, resp.data['id'])
+
+    def test_game_picks_switches_and_leaving_are_logged(self):
+        first = services.open_game_day(804, timezone.now(), self.owner)
+        second = services.open_game_day(805, timezone.now(), self.owner, table=Table.objects.create(game=Game.objects.create(name='Pick Hold'), name='T9', default_buy_in=Decimal(1000)))
+        services.assign_cashier_to_game_day(self.cashier, first)
+        services.assign_cashier_to_game_day(self.cashier, first)  # same game again: nothing new
+        started = ActivityLog.objects.filter(actor=self.cashier, action=ActivityLog.Action.GAME_STARTED)
+        self.assertEqual(started.count(), 1)
+
+        services.assign_cashier_to_game_day(self.cashier, second)
+        latest = started.order_by('-id').first()
+        self.assertEqual(started.count(), 2)
+        self.assertEqual(latest.details['switched_from'], first.pk)
+        self.assertEqual(latest.game_day_id, second.pk)
+
+        self.client.force_authenticate(self.cashier)
+        self.client.post('/api/auth/logout/', {})
+        left = ActivityLog.objects.get(actor=self.cashier, action=ActivityLog.Action.GAME_LEFT)
+        self.assertEqual(left.game_day_id, second.pk)

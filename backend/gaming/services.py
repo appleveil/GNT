@@ -741,8 +741,30 @@ def assign_cashier_to_game_day(user, game_day):
     """A Cashier picks the game they are working (one at a time; picking again replaces the last)."""
     if game_day.status != GameDay.Status.OPEN:
         raise InvalidStateError(f'Game-Day #{game_day.number} is closed.')
+    previous = CashierAssignment.objects.filter(user=user).select_related('game_day__table', 'game_day__game').first()
+    if previous is not None and previous.game_day_id == game_day.pk:
+        return game_day
     CashierAssignment.objects.update_or_create(user=user, defaults={'game_day': game_day})
+    # Who worked which game, and when (2026-12-13) — the trail for tracing a shortfall to a person and a time.
+    details = {'game_day': game_day.pk}
+    if previous is not None:
+        details['switched_from'] = previous.game_day_id
+    summary = f'Started working {game_day_label(game_day)}'
+    if previous is not None:
+        summary += f' (switched from {game_day_label(previous.game_day)})'
+    log_activity(user, ActivityLog.Action.GAME_STARTED, summary, game_day=game_day, details=details)
     return game_day
+
+
+def release_cashier_game(user):
+    """Login/logout drops a Cashier's pick; the activity log keeps who left which game, and when."""
+    assignment = CashierAssignment.objects.filter(user=user).select_related('game_day__table', 'game_day__game').first()
+    if assignment is None:
+        return
+    game_day = assignment.game_day
+    assignment.delete()
+    log_activity(user, ActivityLog.Action.GAME_LEFT, f'Stopped working {game_day_label(game_day)}',
+                 game_day=game_day, details={'game_day': game_day.pk})
 
 
 def _chip_set(game_day):

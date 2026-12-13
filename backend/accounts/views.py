@@ -43,8 +43,8 @@ from .serializers import (
 def _release_cashier_game(user):
     """A Cashier picks their game at every login (2026-12-13): logging in or out drops the last pick."""
     if user.role == StaffUser.Role.CASHIER:
-        from gaming.models import CashierAssignment
-        CashierAssignment.objects.filter(user=user).delete()
+        from gaming.services import release_cashier_game
+        release_cashier_game(user)
 
 
 class StaffLoginView(TokenObtainPairView):

@@ -61,7 +61,7 @@ const ACTIONS = [
   ['TABLE_CHANGED', 'Changed a table'], ['STAFF_CREATED', 'Created a staff account'],
   ['PASSWORD_RESET', 'Reset a password'], ['PIN_RESET', 'Reset a PIN'],
   ['ACCOUNT_CODES_ADDED', 'Added account codes'], ['PLAYER_CREATED', 'Registered a player'],
-  ['LOGIN', 'Logged in'],
+  ['LOGIN', 'Logged in'], ['GAME_STARTED', 'Started working a game'], ['GAME_LEFT', 'Stopped working a game'],
 ]
 
 async function load(resetOffset) {
