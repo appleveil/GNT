@@ -13,8 +13,12 @@ import { useGameDayStore } from '@/stores/gameDay'
 import { useToast } from '@/composables/useToast'
 import { readApiError } from '@/utils/apiError'
 
-defineProps({ title: { type: String, default: 'Choose your game' } })
-const emit = defineEmits(['picked'])
+defineProps({
+  title: { type: String, default: 'Choose your game' },
+  canOpen: { type: Boolean, default: false }, // offer "Open a new game" (multi_table clubs)
+  opening: { type: Boolean, default: false },
+})
+const emit = defineEmits(['picked', 'open-new'])
 const gameDay = useGameDayStore()
 const toast = useToast()
 const busyId = ref(null)
@@ -37,7 +41,10 @@ async function pick(g) {
 <template>
   <div class="card choose-game">
     <div class="eyebrow">{{ title }}</div>
-    <p class="muted">Several games are open. Pick the one you are working{{ gameDay.isCashier ? ' — you can only work one at a time.' : '.' }}</p>
+    <p class="muted">
+      Pick the game you are working{{ gameDay.isCashier ? ' — you can only work one at a time.' : '.' }}
+      <template v-if="canOpen"> Or open a new game.</template>
+    </p>
     <div class="game-list">
       <button
         v-for="g in gameDay.openGames" :key="g.id" type="button" class="game-row"
@@ -49,6 +56,9 @@ async function pick(g) {
         <span v-else-if="busyId === g.id" class="game-tag">…</span>
       </button>
     </div>
+    <button v-if="canOpen" class="btn btn--secondary" type="button" :disabled="opening || busyId !== null" @click="emit('open-new')">
+      {{ opening ? 'Loading…' : 'Open a new game' }}
+    </button>
   </div>
 </template>
 

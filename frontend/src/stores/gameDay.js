@@ -25,8 +25,8 @@ export const useGameDayStore = defineStore('gameDay', () => {
 
   const isOpen = computed(() => !!current.value)
   const isCashier = computed(() => auth.user?.role === 'CASHIER')
-  // A Cashier with several open games and none picked yet must choose before anything else.
-  const needsPick = computed(() => isCashier.value && !current.value && openGames.value.length > 1)
+  // A Cashier picks their game at every login, even when only one is open (2026-12-13).
+  const needsPick = computed(() => isCashier.value && !current.value && openGames.value.length > 0)
   const hasSeveralOpen = computed(() => openGames.value.length > 1)
   const isPoker = computed(() => current.value?.is_poker !== false)
 

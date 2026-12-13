@@ -369,16 +369,12 @@ def assigned_game_day(user):
 
 def active_game_day_for(user):
     """
-    The game-day this user's calls act on by default. A Cashier: the game they
-    picked, or the only open game when exactly one is open. Anyone else: the
-    most recently opened one (what single-table clubs always had).
+    The game-day this user's calls act on by default. A Cashier: only the game
+    they picked since logging in (2026-12-13: they choose at every login, even
+    when one game is open). Anyone else: the most recently opened one.
     """
     if getattr(user, 'role', None) == 'CASHIER':
-        picked = assigned_game_day(user)
-        if picked:
-            return picked
-        days = list(open_game_days()[:2])
-        return days[0] if len(days) == 1 else None
+        return assigned_game_day(user)
     return current_open_game_day()
 
 

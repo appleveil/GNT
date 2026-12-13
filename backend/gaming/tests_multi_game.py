@@ -16,7 +16,7 @@ from lpc_backend.testing import APITestCase
 
 from . import selectors, services
 from .exceptions import AuthorizationError, InvalidStateError
-from .models import CashierAssignment, Game, GameDay, GameDayPlayer, Table, Transaction
+from .models import CashierAssignment, ClubSettings, Game, GameDay, GameDayPlayer, Table, Transaction
 
 
 class MultiGameBase(APITestCase):
@@ -244,3 +244,34 @@ class MoveBetweenTablesTests(MultiGameBase):
         services.assign_cashier_to_game_day(self.cashier_b, self.b)
         with self.assertRaises(AuthorizationError):
             services.move_between_tables(self.a, self.b, self.player, Decimal(1000), self.cashier_b)
+
+
+class CashierPicksAtLoginTests(APITestCase):
+    """2026-12-13: a Cashier chooses their game at every login, and works the game they open."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()  # login throttle
+        self.owner = StaffUser.objects.create_user(username='own_pick', password='x', role=StaffUser.Role.OWNER)
+        self.cashier = StaffUser.objects.create_user(username='cash_pick', password='1234', role=StaffUser.Role.CASHIER)
+
+    def test_login_and_logout_drop_the_last_pick(self):
+        gd = services.open_game_day(801, timezone.now(), self.owner)
+        services.assign_cashier_to_game_day(self.cashier, gd)
+        resp = self.client.post('/api/auth/login/', {'username': 'cash_pick', 'password': '1234'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(CashierAssignment.objects.filter(user=self.cashier).exists())
+
+        services.assign_cashier_to_game_day(self.cashier, gd)
+        self.client.force_authenticate(self.cashier)
+        self.client.post('/api/auth/logout/', {})
+        self.assertFalse(CashierAssignment.objects.filter(user=self.cashier).exists())
+
+    def test_cashier_who_opens_a_game_works_it(self):
+        ClubSettings.objects.update_or_create(pk=1, defaults={'require_approval_open_game_day': False})
+        first = services.open_game_day(802, timezone.now(), self.owner)
+        services.assign_cashier_to_game_day(self.cashier, first)
+        self.client.force_authenticate(self.cashier)
+        resp = self.client.post('/api/game-days/open/', {'number': 803})
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(CashierAssignment.objects.get(user=self.cashier).game_day_id, resp.data['id'])

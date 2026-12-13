@@ -161,6 +161,9 @@ class GameDayViewSet(viewsets.ReadOnlyModelViewSet):
             table=data.get('table'),
             buy_in_amount=data.get('buy_in_amount'),
         )
+        if request.user.role == StaffUser.Role.CASHIER:
+            # The Cashier who opens a game works it — and leaves any other (one game at a time).
+            services.assign_cashier_to_game_day(request.user, game_day)
         return Response(GameDaySerializer(game_day).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['get'], url_path='chips-totals')

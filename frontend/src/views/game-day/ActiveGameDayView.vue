@@ -32,7 +32,7 @@ const moveFor = ref(null) // player being moved to another table
 const canMove = computed(
   () => gameDay.openGames.some(g => g.id !== gameDay.current?.id && g.chip_set === gameDay.current?.chip_set),
 )
-const canOpenAnother = computed(() => clubSettings.featureOn('multi_table') && !gameDay.isCashier)
+const canOpenAnother = computed(() => clubSettings.featureOn('multi_table'))
 function onMoved() {
   moveFor.value = null
   selectedPlayerId.value = null
@@ -65,6 +65,8 @@ function onStartFlowClosed() {
 function onGameDayStarted(data) {
   startFlowOpen.value = false
   gameDay.current = data
+  // The server assigns a Cashier to the game they open; refresh the list and their pick.
+  gameDay.fetchOpenGames({ silent: true })
 }
 
 const players = ref([])
@@ -415,7 +417,8 @@ const N = n => `₦${Number(n).toLocaleString()}`
 
 <template>
   <div>
-    <ChooseGame v-if="gameDay.needsPick" />
+    <ChooseGame v-if="gameDay.needsPick" :can-open="canOpenAnother" :opening="opening" @open-new="onOpenGameDay" />
+    <p v-if="gameDay.needsPick && openError" class="form-error">{{ openError }}</p>
 
     <div v-else-if="!gameDay.isOpen" class="card empty-state">
       <div class="eyebrow">No Game-Day Open</div>

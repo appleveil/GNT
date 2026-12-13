@@ -791,7 +791,10 @@ class GameDayAndTransactionAPITests(APITestCase):
         self.client.force_authenticate(self.owner)
         opened = self.client.post('/api/game-days/open/', {'number': 40}).data
 
+        # A Cashier picks their game, even when it is the only one open (2026-12-13).
         self.client.force_authenticate(self.cashier)
+        self.assertIsNone(self.client.get('/api/game-days/current/').data)
+        self.client.post(f"/api/game-days/{opened['id']}/work-here/")
         current = self.client.get('/api/game-days/current/').data
         self.assertEqual(current['id'], opened['id'])
 
@@ -923,6 +926,7 @@ class GameDayAndTransactionAPITests(APITestCase):
             account_name='Test Player', is_default=True,
         )
         gd = services.open_game_day(23, timezone.now(), self.owner)
+        services.assign_cashier_to_game_day(self.cashier, gd)  # the Cashier picks this game
         services.seat_player(gd, self.owner, player=self.player)
         services.leave_table(gd, self.player, operator=self.cashier)  # a payout now requires this
         Transaction.objects.create(
@@ -946,6 +950,7 @@ class GameDayAndTransactionAPITests(APITestCase):
 
     def test_payout_reject_flow_via_api(self):
         gd = services.open_game_day(27, timezone.now(), self.owner)
+        services.assign_cashier_to_game_day(self.cashier, gd)  # the Cashier picks this game
         PlayerBankAccount.objects.create(
             player=self.player, bank_name='GTBank', bank_code='058', account_number='0123456789',
             account_name='Test Player', is_default=True,

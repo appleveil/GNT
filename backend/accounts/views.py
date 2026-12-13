@@ -40,6 +40,13 @@ from .serializers import (
 )
 
 
+def _release_cashier_game(user):
+    """A Cashier picks their game at every login (2026-12-13): logging in or out drops the last pick."""
+    if user.role == StaffUser.Role.CASHIER:
+        from gaming.models import CashierAssignment
+        CashierAssignment.objects.filter(user=user).delete()
+
+
 class StaffLoginView(TokenObtainPairView):
     serializer_class = StaffLoginSerializer
     permission_classes = [AllowAny]
@@ -54,6 +61,7 @@ class StaffLoginView(TokenObtainPairView):
             # so this mirrors that lookup exactly.
             user = StaffUser.objects.filter(username__iexact=request.data.get('username', '')).first()
             if user is not None:
+                _release_cashier_game(user)
                 log_activity(user, ActivityLog.Action.LOGIN, f'{user.get_full_name() or user.username} logged in')
         return response
 
@@ -68,6 +76,7 @@ class LogoutView(APIView):
             RefreshToken(request.data['refresh']).blacklist()
         except (KeyError, TokenError):
             pass
+        _release_cashier_game(request.user)
         return Response(status=204)
 
 
