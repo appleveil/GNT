@@ -6,3 +6,8 @@ db.sqlite3
 staticfiles/
 media/
 .DS_Store
+
+# Database dumps (real player and bank data) and the replaced virtualenv
+*.dump
+venv-old/
+dump.rdb
